@@ -13,16 +13,21 @@ Aplikasi terminal interaktif native Windows (PowerShell) untuk mencopot (uninsta
 - **Safety Protection**: Proteksi terhadap direktori sistem dan konfirmasi sebelum penghapusan.
 
 ## Cara Menjalankan
-1. **Opsi 1 (Paling Mudah)**: Klik dua kali file `start.bat` di folder project.
-2. **Opsi 2 (PowerShell dari mana saja)**:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File C:\laragon\www\cleaner\cleaner.ps1
-   ```
-3. **Opsi 3 (Masuk ke folder dulu)**:
-   ```powershell
-   cd C:\laragon\www\cleaner
-   powershell -ExecutionPolicy Bypass -File .\cleaner.ps1
-   ```
+
+### Opsi 1 (Langsung 1 Baris di PowerShell - Tanpa Download File)
+Orang lain cukup buka PowerShell (Run as Administrator) dan jalankan:
+```powershell
+irm https://raw.githubusercontent.com/23Barajapu/cleaner-windows/main/cleaner.ps1 | iex
+```
+
+### Opsi 2 (Klik Dua Kali)
+Klik dua kali file [`start.bat`](file:///c:/laragon/www/cleaner/start.bat) di folder project.
+
+### Opsi 3 (PowerShell Lokal)
+```powershell
+cd C:\laragon\www\cleaner
+powershell -ExecutionPolicy Bypass -File .\cleaner.ps1
+```
 
 ## Tombol Kontrol (Keybinds)
 | Tombol | Fungsi |
