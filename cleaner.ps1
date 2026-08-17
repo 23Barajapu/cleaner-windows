@@ -330,13 +330,46 @@ function Clean-Residuals {
     [Console]::ReadKey($true) | Out-Null
 }
 
-# 6. Terminal UI (TUI) Menu Utama - Zero-Flicker & Modern Aesthetics
+# 6. Terminal UI (TUI) Menu Utama - Atomic Single-Buffer (Zero-Glitch)
 function Show-TUI {
+    # Aktifkan Virtual Terminal Processing di Windows Console
+    try {
+        $kernel32 = Add-Type -MemberDefinition @"
+            [DllImport("kernel32.dll", SetLastError = true)]
+            public static extern IntPtr GetStdHandle(int nStdHandle);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+"@ -Name "Win32Console_$([Guid]::NewGuid().ToString('N'))" -Namespace "Win32" -PassThru
+        $hConsole = $kernel32::GetStdHandle(-11)
+        $mode = 0
+        $kernel32::GetConsoleMode($hConsole, [ref]$mode) | Out-Null
+        $kernel32::SetConsoleMode($hConsole, $mode -bor 0x0004) | Out-Null # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    } catch {}
+
     $apps = Get-InstalledApps
     $filterText = ""
     $selectedIndex = 0
     $pageOffset = 0
     $pageSize = 12
+    $w = 80
+
+    # ANSI Color Tokens
+    $esc = [char]27
+    $cReset   = "$esc[0m"
+    $cBorder  = "$esc[36m"        # Cyan
+    $cHeader  = "$esc[97;44m"     # White on Dark Blue
+    $cSearch  = "$esc[93m"        # Bright Yellow
+    $cSearchBg= "$esc[30;43m"     # Black on Yellow
+    $cHeadCol = "$esc[90m"        # Gray
+    $cSel     = "$esc[30;106m"    # Black on Bright Cyan
+    $cNorm    = "$esc[97m"        # White
+    $cDim     = "$esc[37m"        # Dim White
+    $cRed     = "$esc[91m"        # Red
+    $cFooter  = "$esc[90m"        # Dark Gray
 
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     [Console]::CursorVisible = $false
@@ -368,38 +401,42 @@ function Show-TUI {
             $pageOffset = $selectedIndex - $pageSize + 1
         }
 
-        # Redraw tanpa Clear-Host untuk menghilangkan glitch/flicker
-        [Console]::SetCursorPosition(0, 0)
-        $w = 80 # Lebar standar TUI
+        # Single string buffer - atomic render (Zero Tearing / Zero Glitch)
+        $sb = [System.Text.StringBuilder]::new(4096)
+        $sb.Append("$esc[H") | Out-Null # Set cursor to (0,0) instantaneously
 
         # Header Box
-        Write-Host ("╭" + ("─" * ($w - 2)) + "╮") -ForegroundColor DarkCyan
+        $sb.AppendLine("$cBorder┌" + ("─" * ($w - 2)) + "┐$cReset") | Out-Null
         $title = "  WINDOWS DEEP UNINSTALLER & ROOT CLEANER"
-        Write-Host ("│" + $title.PadRight($w - 2) + "│") -ForegroundColor White -BackgroundColor DarkBlue
-        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+        $sb.AppendLine("$cBorder│$cHeader" + $title.PadRight($w - 2) + "$cReset$cBorder│$cReset") | Out-Null
+        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
 
         # Search Bar
-        $searchDisplay = if ($filterText) { "$filterText" } else { "Ketik untuk mencari..." }
-        $searchLine = "  Cari: [ " + $searchDisplay + " ]"
-        $countLine = "Total: $totalCount software "
-        $padSearch = $w - 2 - $searchLine.Length - $countLine.Length
-        if ($padSearch -lt 0) { $padSearch = 0 }
-        $fullSearch = "│$searchLine" + (" " * $padSearch) + "$countLine│"
-        if ($fullSearch.Length -gt $w) { $fullSearch = $fullSearch.Substring(0, $w - 1) + "│" }
-        Write-Host $fullSearch -ForegroundColor Yellow
+        $searchTag = if ($filterText) { " $filterText " } else { " (Ketik untuk mencari...) " }
+        $searchPrefix = "  Cari: "
+        $countSuffix = "Total: $totalCount apps  "
+        $innerSpace = $w - 2 - $searchPrefix.Length - $searchTag.Length - $countSuffix.Length
+        if ($innerSpace -lt 0) { $innerSpace = 0 }
+        
+        $sb.Append("$cBorder│$cSearch$searchPrefix$cReset") | Out-Null
+        if ($filterText) {
+            $sb.Append("$cSearchBg$searchTag$cReset") | Out-Null
+        } else {
+            $sb.Append("$cHeadCol$searchTag$cReset") | Out-Null
+        }
+        $sb.Append((" " * $innerSpace) + "$cSearch$countSuffix$cBorder│$cReset`n") | Out-Null
+        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
 
-        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+        # Column Header
+        $colHead = "   " + "NAMA SOFTWARE".PadRight(45) + "VERSI".PadRight(14) + "UKURAN".PadLeft(14) + " "
+        $sb.AppendLine("$cBorder│$cHeadCol" + $colHead.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
 
-        # Table Header
-        $colHead = "│   " + "NAMA SOFTWARE".PadRight(45) + "VERSI".PadRight(14) + "UKURAN".PadLeft(14) + " │"
-        Write-Host $colHead -ForegroundColor DarkGray
-
-        # Item Rows
+        # Rows
         if ($totalCount -eq 0) {
-            $emptyMsg = "│" + " (Tidak ada software yang cocok dengan pencarian)".PadRight($w - 2) + "│"
-            Write-Host $emptyMsg -ForegroundColor Red
+            $emptyMsg = "  (Tidak ada software yang cocok dengan pencarian)"
+            $sb.AppendLine("$cBorder│$cRed" + $emptyMsg.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
             for ($k = 1; $k -lt $pageSize; $k++) {
-                Write-Host ("│" + (" " * ($w - 2)) + "│")
+                $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
             }
         } else {
             $endIndex = [Math]::Min($totalCount - 1, $pageOffset + $pageSize - 1)
@@ -409,12 +446,12 @@ function Show-TUI {
                 $item = $filtered[$i]
                 $isCurrent = ($i -eq $selectedIndex)
 
-                $pointer = if ($isCurrent) { " ▶ " } else { "   " }
+                $pointer = if ($isCurrent) { " > " } else { "   " }
                 
                 # Format Kolom
                 $name = $item.DisplayName
-                if ($name.Length -gt 43) { $name = $name.Substring(0, 40) + "..." }
-                $nameCol = $name.PadRight(44)
+                if ($name.Length -gt 42) { $name = $name.Substring(0, 39) + "..." }
+                $nameCol = $name.PadRight(43)
 
                 $ver = $item.DisplayVersion
                 if ($ver.Length -gt 12) { $ver = $ver.Substring(0, 9) + "..." }
@@ -427,34 +464,29 @@ function Show-TUI {
                 }
                 $sizeCol = $sizeMB.PadLeft(14)
 
-                $rowContent = "$pointer$nameCol $verCol $sizeCol "
-                if ($rowContent.Length -gt ($w - 2)) {
-                    $rowContent = $rowContent.Substring(0, $w - 2)
+                $rowText = "$pointer$nameCol $verCol $sizeCol "
+                if ($rowText.Length -gt ($w - 2)) {
+                    $rowText = $rowText.Substring(0, $w - 2)
                 } else {
-                    $rowContent = $rowContent.PadRight($w - 2)
+                    $rowText = $rowText.PadRight($w - 2)
                 }
 
                 if ($isCurrent) {
-                    Write-Host "│" -NoNewline -ForegroundColor DarkCyan
-                    Write-Host $rowContent -NoNewline -ForegroundColor Black -BackgroundColor Cyan
-                    Write-Host "│" -ForegroundColor DarkCyan
+                    $sb.AppendLine("$cBorder│$cSel$rowText$cReset$cBorder│$cReset") | Out-Null
                 } else {
-                    Write-Host "│" -NoNewline -ForegroundColor DarkCyan
-                    Write-Host $rowContent -NoNewline -ForegroundColor White
-                    Write-Host "│" -ForegroundColor DarkCyan
+                    $sb.AppendLine("$cBorder│$cNorm$rowText$cReset$cBorder│$cReset") | Out-Null
                 }
                 $renderedRows++
             }
 
-            # Fill empty rows to prevent vertical shaking
             while ($renderedRows -lt $pageSize) {
-                Write-Host ("│" + (" " * ($w - 2)) + "│") -ForegroundColor DarkCyan
+                $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
                 $renderedRows++
             }
         }
 
         # Detail Panel
-        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
         if ($totalCount -gt 0 -and $selectedIndex -lt $totalCount) {
             $sel = $filtered[$selectedIndex]
             $pub = if ($sel.Publisher) { $sel.Publisher } else { "-" }
@@ -465,18 +497,21 @@ function Show-TUI {
 
             $pLine = "  Publisher : $pub".PadRight($w - 2)
             $lLine = "  Lokasi    : $loc".PadRight($w - 2)
-            Write-Host ("│" + $pLine + "│") -ForegroundColor Gray
-            Write-Host ("│" + $lLine + "│") -ForegroundColor Gray
+            $sb.AppendLine("$cBorder│$cDim$pLine$cBorder│$cReset") | Out-Null
+            $sb.AppendLine("$cBorder│$cDim$lLine$cBorder│$cReset") | Out-Null
         } else {
-            Write-Host ("│" + (" " * ($w - 2)) + "│")
-            Write-Host ("│" + (" " * ($w - 2)) + "│")
+            $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
+            $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
         }
 
-        # Footer Shortcuts
-        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
-        $footer = "  [↑/↓] Pilih   [Enter] Deep Clean   [F5] Refresh   [Esc/Q] Keluar"
-        Write-Host ("│" + $footer.PadRight($w - 2) + "│") -ForegroundColor DarkGray
-        Write-Host ("╰" + ("─" * ($w - 2)) + "╯") -ForegroundColor DarkCyan
+        # Footer
+        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
+        $footer = "  [↑/↓] Navigasi   [Enter] Deep Clean   [F5] Refresh   [Esc/Q] Keluar"
+        $sb.AppendLine("$cBorder│$cFooter" + $footer.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
+        $sb.Append("$cBorder└" + ("─" * ($w - 2)) + "┘$cReset") | Out-Null
+
+        # Cetak frame utuh dalam 1 operasi atomik
+        [Console]::Write($sb.ToString())
 
         # Handle Keyboard Input
         $key = [Console]::ReadKey($true)
