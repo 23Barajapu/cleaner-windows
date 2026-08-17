@@ -394,6 +394,12 @@ function Show-TUI {
             $selectedIndex = 0
         }
 
+        # Pastikan ukuran baris muat dalam tinggi terminal
+        $winH = [Math]::Max(20, $Host.UI.RawUI.WindowSize.Height)
+        $pageSize = [Math]::Max(4, [Math]::Min(8, $winH - 15))
+        $w = [Math]::Min(80, $Host.UI.RawUI.WindowSize.Width)
+        if ($w -lt 60) { $w = 80 }
+
         # Adjust page scroll
         if ($selectedIndex -lt $pageOffset) {
             $pageOffset = $selectedIndex
@@ -401,9 +407,14 @@ function Show-TUI {
             $pageOffset = $selectedIndex - $pageSize + 1
         }
 
-        # Single string buffer - atomic render (Zero Tearing / Zero Glitch)
+        # Reset cursor ke pojok kiri atas secara native
+        try {
+            [Console]::SetCursorPosition(0, 0)
+        } catch {}
+
+        # Single string buffer - atomic render
         $sb = [System.Text.StringBuilder]::new(4096)
-        $sb.Append("$esc[H") | Out-Null # Set cursor to (0,0) instantaneously
+        $sb.Append("$esc[H") | Out-Null
 
         # Header Box
         $sb.AppendLine("$cBorder┌" + ("─" * ($w - 2)) + "┐$cReset") | Out-Null
