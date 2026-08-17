@@ -330,16 +330,17 @@ function Clean-Residuals {
     [Console]::ReadKey($true) | Out-Null
 }
 
-# 6. Terminal UI (TUI) Menu Utama
+# 6. Terminal UI (TUI) Menu Utama - Zero-Flicker & Modern Aesthetics
 function Show-TUI {
     $apps = Get-InstalledApps
     $filterText = ""
     $selectedIndex = 0
     $pageOffset = 0
-    $windowHeight = $Host.UI.RawUI.WindowSize.Height
-    $pageSize = [Math]::Max(10, $windowHeight - 12)
+    $pageSize = 12
 
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     [Console]::CursorVisible = $false
+    [Console]::Clear()
 
     while ($true) {
         # Filter daftar
@@ -367,68 +368,115 @@ function Show-TUI {
             $pageOffset = $selectedIndex - $pageSize + 1
         }
 
-        Clear-Host
-        # Header TUI
-        Write-Host "================================================================================" -ForegroundColor Cyan
-        Write-Host "  WINDOWS DEEP UNINSTALLER & ROOT CLEANER (TUI)" -ForegroundColor White -BackgroundColor DarkBlue
-        Write-Host "================================================================================" -ForegroundColor Cyan
-        Write-Host " [Ketik]: Filter/Cari | [Panah Atas/Bawah]: Pilih | [Enter]: Uninstall & Deep Clean" -ForegroundColor Gray
-        Write-Host " [F5/R]: Refresh      | [Backspace]: Hapus Huruf | [Esc/Q]: Keluar" -ForegroundColor Gray
-        Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkGray
-        
-        # Search Box
-        Write-Host -NoNewline " Cari: " -ForegroundColor Yellow
-        if ($filterText) {
-            Write-Host "$filterText" -ForegroundColor White -BackgroundColor DarkCyan
-        } else {
-            Write-Host "(Ketik untuk mencari aplikasi...)" -ForegroundColor DarkGray
-        }
-        Write-Host " Total Ditemukan: $totalCount software" -ForegroundColor Cyan
-        Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkGray
+        # Redraw tanpa Clear-Host untuk menghilangkan glitch/flicker
+        [Console]::SetCursorPosition(0, 0)
+        $w = 80 # Lebar standar TUI
 
-        # Item List
+        # Header Box
+        Write-Host ("╭" + ("─" * ($w - 2)) + "╮") -ForegroundColor DarkCyan
+        $title = "  WINDOWS DEEP UNINSTALLER & ROOT CLEANER"
+        Write-Host ("│" + $title.PadRight($w - 2) + "│") -ForegroundColor White -BackgroundColor DarkBlue
+        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+
+        # Search Bar
+        $searchDisplay = if ($filterText) { "$filterText" } else { "Ketik untuk mencari..." }
+        $searchLine = "  Cari: [ " + $searchDisplay + " ]"
+        $countLine = "Total: $totalCount software "
+        $padSearch = $w - 2 - $searchLine.Length - $countLine.Length
+        if ($padSearch -lt 0) { $padSearch = 0 }
+        $fullSearch = "│$searchLine" + (" " * $padSearch) + "$countLine│"
+        if ($fullSearch.Length -gt $w) { $fullSearch = $fullSearch.Substring(0, $w - 1) + "│" }
+        Write-Host $fullSearch -ForegroundColor Yellow
+
+        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+
+        # Table Header
+        $colHead = "│   " + "NAMA SOFTWARE".PadRight(45) + "VERSI".PadRight(14) + "UKURAN".PadLeft(14) + " │"
+        Write-Host $colHead -ForegroundColor DarkGray
+
+        # Item Rows
         if ($totalCount -eq 0) {
-            Write-Host "  (Tidak ada aplikasi yang cocok dengan pencarian)" -ForegroundColor Red
+            $emptyMsg = "│" + " (Tidak ada software yang cocok dengan pencarian)".PadRight($w - 2) + "│"
+            Write-Host $emptyMsg -ForegroundColor Red
+            for ($k = 1; $k -lt $pageSize; $k++) {
+                Write-Host ("│" + (" " * ($w - 2)) + "│")
+            }
         } else {
             $endIndex = [Math]::Min($totalCount - 1, $pageOffset + $pageSize - 1)
+            $renderedRows = 0
+
             for ($i = $pageOffset; $i -le $endIndex; $i++) {
                 $item = $filtered[$i]
                 $isCurrent = ($i -eq $selectedIndex)
 
-                $prefix = if ($isCurrent) { " > " } else { "   " }
-                $nameDisplay = if ($item.DisplayName.Length -gt 48) { $item.DisplayName.Substring(0, 45) + "..." } else { $item.DisplayName.PadRight(48) }
-                $verDisplay = if ($item.DisplayVersion.Length -gt 12) { $item.DisplayVersion.Substring(0, 9) + "..." } else { $item.DisplayVersion.PadRight(12) }
+                $pointer = if ($isCurrent) { " ▶ " } else { "   " }
+                
+                # Format Kolom
+                $name = $item.DisplayName
+                if ($name.Length -gt 43) { $name = $name.Substring(0, 40) + "..." }
+                $nameCol = $name.PadRight(44)
+
+                $ver = $item.DisplayVersion
+                if ($ver.Length -gt 12) { $ver = $ver.Substring(0, 9) + "..." }
+                $verCol = $ver.PadRight(13)
 
                 $sizeMB = if ($item.EstimatedSizeKB -gt 0) {
                     "{0:N1} MB" -f ($item.EstimatedSizeKB / 1024)
                 } else {
                     "-"
                 }
-                $sizeDisplay = $sizeMB.PadLeft(10)
+                $sizeCol = $sizeMB.PadLeft(14)
 
-                $lineText = "$prefix$nameDisplay  $verDisplay  $sizeDisplay"
+                $rowContent = "$pointer$nameCol $verCol $sizeCol "
+                if ($rowContent.Length -gt ($w - 2)) {
+                    $rowContent = $rowContent.Substring(0, $w - 2)
+                } else {
+                    $rowContent = $rowContent.PadRight($w - 2)
+                }
 
                 if ($isCurrent) {
-                    Write-Host $lineText -ForegroundColor Black -BackgroundColor Cyan
+                    Write-Host "│" -NoNewline -ForegroundColor DarkCyan
+                    Write-Host $rowContent -NoNewline -ForegroundColor Black -BackgroundColor Cyan
+                    Write-Host "│" -ForegroundColor DarkCyan
                 } else {
-                    Write-Host $lineText -ForegroundColor White
+                    Write-Host "│" -NoNewline -ForegroundColor DarkCyan
+                    Write-Host $rowContent -NoNewline -ForegroundColor White
+                    Write-Host "│" -ForegroundColor DarkCyan
                 }
+                $renderedRows++
+            }
+
+            # Fill empty rows to prevent vertical shaking
+            while ($renderedRows -lt $pageSize) {
+                Write-Host ("│" + (" " * ($w - 2)) + "│") -ForegroundColor DarkCyan
+                $renderedRows++
             }
         }
 
-        # Detail Box di bawah
-        Write-Host "--------------------------------------------------------------------------------" -ForegroundColor DarkGray
+        # Detail Panel
+        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
         if ($totalCount -gt 0 -and $selectedIndex -lt $totalCount) {
             $sel = $filtered[$selectedIndex]
             $pub = if ($sel.Publisher) { $sel.Publisher } else { "-" }
+            if ($pub.Length -gt ($w - 18)) { $pub = $pub.Substring(0, $w - 21) + "..." }
+            
             $loc = if ($sel.InstallLocation) { $sel.InstallLocation } else { "-" }
-            Write-Host " Publisher : $pub" -ForegroundColor Gray
-            Write-Host " Lokasi    : $loc" -ForegroundColor Gray
+            if ($loc.Length -gt ($w - 18)) { $loc = $loc.Substring(0, $w - 21) + "..." }
+
+            $pLine = "  Publisher : $pub".PadRight($w - 2)
+            $lLine = "  Lokasi    : $loc".PadRight($w - 2)
+            Write-Host ("│" + $pLine + "│") -ForegroundColor Gray
+            Write-Host ("│" + $lLine + "│") -ForegroundColor Gray
         } else {
-            Write-Host ""
-            Write-Host ""
+            Write-Host ("│" + (" " * ($w - 2)) + "│")
+            Write-Host ("│" + (" " * ($w - 2)) + "│")
         }
-        Write-Host "================================================================================" -ForegroundColor Cyan
+
+        # Footer Shortcuts
+        Write-Host ("├" + ("─" * ($w - 2)) + "┤") -ForegroundColor DarkCyan
+        $footer = "  [↑/↓] Pilih   [Enter] Deep Clean   [F5] Refresh   [Esc/Q] Keluar"
+        Write-Host ("│" + $footer.PadRight($w - 2) + "│") -ForegroundColor DarkGray
+        Write-Host ("╰" + ("─" * ($w - 2)) + "╯") -ForegroundColor DarkCyan
 
         # Handle Keyboard Input
         $key = [Console]::ReadKey($true)
@@ -461,7 +509,7 @@ function Show-TUI {
             }
             "Escape" {
                 [Console]::CursorVisible = $true
-                Clear-Host
+                [Console]::Clear()
                 return
             }
             "Enter" {
@@ -470,7 +518,7 @@ function Show-TUI {
                     [Console]::CursorVisible = $true
                     
                     # Konfirmasi eksekusi
-                    Clear-Host
+                    [Console]::Clear()
                     Write-Host "============================================================" -ForegroundColor Yellow
                     Write-Host " KONFIRMASI PENCABUTAN & DEEP CLEAN" -ForegroundColor White -BackgroundColor DarkRed
                     Write-Host "============================================================" -ForegroundColor Yellow
@@ -493,6 +541,7 @@ function Show-TUI {
                         $selectedIndex = 0
                         $pageOffset = 0
                     }
+                    [Console]::Clear()
                     [Console]::CursorVisible = $false
                 }
             }
@@ -500,7 +549,7 @@ function Show-TUI {
                 if ($key.KeyChar -eq 'q' -or $key.KeyChar -eq 'Q') {
                     if ([string]::IsNullOrEmpty($filterText)) {
                         [Console]::CursorVisible = $true
-                        Clear-Host
+                        [Console]::Clear()
                         return
                     } else {
                         $filterText += $key.KeyChar
