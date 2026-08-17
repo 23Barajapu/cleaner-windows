@@ -412,114 +412,124 @@ function Show-TUI {
             [Console]::SetCursorPosition(0, 0)
         } catch {}
 
-        # Single string buffer - atomic render
-        $sb = [System.Text.StringBuilder]::new(4096)
-        $sb.Append("$esc[H") | Out-Null
+    # Box drawing characters (Encoding-safe)
+    $bTL = [char]0x250C # ┌
+    $bTR = [char]0x2510 # ┐
+    $bBL = [char]0x2514 # └
+    $bBR = [char]0x2518 # ┘
+    $bH  = [char]0x2500 # ─
+    $bV  = [char]0x2502 # │
+    $bML = [char]0x251C # ├
+    $bMR = [char]0x2524 # ┤
 
-        # Header Box
-        $sb.AppendLine("$cBorder┌" + ("─" * ($w - 2)) + "┐$cReset") | Out-Null
-        $title = "  WINDOWS DEEP UNINSTALLER & ROOT CLEANER"
-        $sb.AppendLine("$cBorder│$cHeader" + $title.PadRight($w - 2) + "$cReset$cBorder│$cReset") | Out-Null
-        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
+    # Single string buffer - atomic render
+    $sb = [System.Text.StringBuilder]::new(4096)
+    $sb.Append("$esc[H") | Out-Null
 
-        # Search Bar
-        $searchTag = if ($filterText) { " $filterText " } else { " (Ketik untuk mencari...) " }
-        $searchPrefix = "  Cari: "
-        $countSuffix = "Total: $totalCount apps  "
-        $innerSpace = $w - 2 - $searchPrefix.Length - $searchTag.Length - $countSuffix.Length
-        if ($innerSpace -lt 0) { $innerSpace = 0 }
-        
-        $sb.Append("$cBorder│$cSearch$searchPrefix$cReset") | Out-Null
-        if ($filterText) {
-            $sb.Append("$cSearchBg$searchTag$cReset") | Out-Null
-        } else {
-            $sb.Append("$cHeadCol$searchTag$cReset") | Out-Null
+    # Header Box
+    $sb.AppendLine("$cBorder$bTL" + ([string]$bH * ($w - 2)) + "$bTR$cReset") | Out-Null
+    $title = "  WINDOWS DEEP UNINSTALLER & ROOT CLEANER"
+    $sb.AppendLine("$cBorder$bV$cHeader" + $title.PadRight($w - 2) + "$cReset$cBorder$bV$cReset") | Out-Null
+    $sb.AppendLine("$cBorder$bML" + ([string]$bH * ($w - 2)) + "$bMR$cReset") | Out-Null
+
+    # Search Bar
+    $searchTag = if ($filterText) { " $filterText " } else { " (Ketik untuk mencari...) " }
+    $searchPrefix = "  Cari: "
+    $countSuffix = "Total: $totalCount apps  "
+    $innerSpace = $w - 2 - $searchPrefix.Length - $searchTag.Length - $countSuffix.Length
+    if ($innerSpace -lt 0) { $innerSpace = 0 }
+    
+    $sb.Append("$cBorder$bV$cSearch$searchPrefix$cReset") | Out-Null
+    if ($filterText) {
+        $sb.Append("$cSearchBg$searchTag$cReset") | Out-Null
+    } else {
+        $sb.Append("$cHeadCol$searchTag$cReset") | Out-Null
+    }
+    $sb.Append((" " * $innerSpace) + "$cSearch$countSuffix$cBorder$bV$cReset`n") | Out-Null
+    $sb.AppendLine("$cBorder$bML" + ([string]$bH * ($w - 2)) + "$bMR$cReset") | Out-Null
+
+    # Column Header
+    $colHead = "   " + "NAMA SOFTWARE".PadRight(45) + "VERSI".PadRight(14) + "UKURAN".PadLeft(14) + " "
+    $sb.AppendLine("$cBorder$bV$cHeadCol" + $colHead.PadRight($w - 2) + "$cBorder$bV$cReset") | Out-Null
+
+    # Rows
+    if ($totalCount -eq 0) {
+        $emptyMsg = "  (Tidak ada software yang cocok dengan pencarian)"
+        $sb.AppendLine("$cBorder$bV$cRed" + $emptyMsg.PadRight($w - 2) + "$cBorder$bV$cReset") | Out-Null
+        for ($k = 1; $k -lt $pageSize; $k++) {
+            $sb.AppendLine("$cBorder$bV" + (" " * ($w - 2)) + "$bV$cReset") | Out-Null
         }
-        $sb.Append((" " * $innerSpace) + "$cSearch$countSuffix$cBorder│$cReset`n") | Out-Null
-        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
+    } else {
+        $endIndex = [Math]::Min($totalCount - 1, $pageOffset + $pageSize - 1)
+        $renderedRows = 0
 
-        # Column Header
-        $colHead = "   " + "NAMA SOFTWARE".PadRight(45) + "VERSI".PadRight(14) + "UKURAN".PadLeft(14) + " "
-        $sb.AppendLine("$cBorder│$cHeadCol" + $colHead.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
+        for ($i = $pageOffset; $i -le $endIndex; $i++) {
+            $item = $filtered[$i]
+            $isCurrent = ($i -eq $selectedIndex)
 
-        # Rows
-        if ($totalCount -eq 0) {
-            $emptyMsg = "  (Tidak ada software yang cocok dengan pencarian)"
-            $sb.AppendLine("$cBorder│$cRed" + $emptyMsg.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
-            for ($k = 1; $k -lt $pageSize; $k++) {
-                $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
-            }
-        } else {
-            $endIndex = [Math]::Min($totalCount - 1, $pageOffset + $pageSize - 1)
-            $renderedRows = 0
-
-            for ($i = $pageOffset; $i -le $endIndex; $i++) {
-                $item = $filtered[$i]
-                $isCurrent = ($i -eq $selectedIndex)
-
-                $pointer = if ($isCurrent) { " > " } else { "   " }
-                
-                # Format Kolom
-                $name = $item.DisplayName
-                if ($name.Length -gt 42) { $name = $name.Substring(0, 39) + "..." }
-                $nameCol = $name.PadRight(43)
-
-                $ver = $item.DisplayVersion
-                if ($ver.Length -gt 12) { $ver = $ver.Substring(0, 9) + "..." }
-                $verCol = $ver.PadRight(13)
-
-                $sizeMB = if ($item.EstimatedSizeKB -gt 0) {
-                    "{0:N1} MB" -f ($item.EstimatedSizeKB / 1024)
-                } else {
-                    "-"
-                }
-                $sizeCol = $sizeMB.PadLeft(14)
-
-                $rowText = "$pointer$nameCol $verCol $sizeCol "
-                if ($rowText.Length -gt ($w - 2)) {
-                    $rowText = $rowText.Substring(0, $w - 2)
-                } else {
-                    $rowText = $rowText.PadRight($w - 2)
-                }
-
-                if ($isCurrent) {
-                    $sb.AppendLine("$cBorder│$cSel$rowText$cReset$cBorder│$cReset") | Out-Null
-                } else {
-                    $sb.AppendLine("$cBorder│$cNorm$rowText$cReset$cBorder│$cReset") | Out-Null
-                }
-                $renderedRows++
-            }
-
-            while ($renderedRows -lt $pageSize) {
-                $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
-                $renderedRows++
-            }
-        }
-
-        # Detail Panel
-        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
-        if ($totalCount -gt 0 -and $selectedIndex -lt $totalCount) {
-            $sel = $filtered[$selectedIndex]
-            $pub = if ($sel.Publisher) { $sel.Publisher } else { "-" }
-            if ($pub.Length -gt ($w - 18)) { $pub = $pub.Substring(0, $w - 21) + "..." }
+            $pointer = if ($isCurrent) { " > " } else { "   " }
             
-            $loc = if ($sel.InstallLocation) { $sel.InstallLocation } else { "-" }
-            if ($loc.Length -gt ($w - 18)) { $loc = $loc.Substring(0, $w - 21) + "..." }
+            # Format Kolom
+            $name = $item.DisplayName
+            if ($name.Length -gt 42) { $name = $name.Substring(0, 39) + "..." }
+            $nameCol = $name.PadRight(43)
 
-            $pLine = "  Publisher : $pub".PadRight($w - 2)
-            $lLine = "  Lokasi    : $loc".PadRight($w - 2)
-            $sb.AppendLine("$cBorder│$cDim$pLine$cBorder│$cReset") | Out-Null
-            $sb.AppendLine("$cBorder│$cDim$lLine$cBorder│$cReset") | Out-Null
-        } else {
-            $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
-            $sb.AppendLine("$cBorder│" + (" " * ($w - 2)) + "│$cReset") | Out-Null
+            $ver = $item.DisplayVersion
+            if ($ver.Length -gt 12) { $ver = $ver.Substring(0, 9) + "..." }
+            $verCol = $ver.PadRight(13)
+
+            $sizeMB = if ($item.EstimatedSizeKB -gt 0) {
+                "{0:N1} MB" -f ($item.EstimatedSizeKB / 1024)
+            } else {
+                "-"
+            }
+            $sizeCol = $sizeMB.PadLeft(14)
+
+            $rowText = "$pointer$nameCol $verCol $sizeCol "
+            if ($rowText.Length -gt ($w - 2)) {
+                $rowText = $rowText.Substring(0, $w - 2)
+            } else {
+                $rowText = $rowText.PadRight($w - 2)
+            }
+
+            if ($isCurrent) {
+                $sb.AppendLine("$cBorder$bV$cSel$rowText$cReset$cBorder$bV$cReset") | Out-Null
+            } else {
+                $sb.AppendLine("$cBorder$bV$cNorm$rowText$cReset$cBorder$bV$cReset") | Out-Null
+            }
+            $renderedRows++
         }
 
-        # Footer
-        $sb.AppendLine("$cBorder├" + ("─" * ($w - 2)) + "┤$cReset") | Out-Null
-        $footer = "  [↑/↓] Navigasi   [Enter] Deep Clean   [F5] Refresh   [Esc/Q] Keluar"
-        $sb.AppendLine("$cBorder│$cFooter" + $footer.PadRight($w - 2) + "$cBorder│$cReset") | Out-Null
-        $sb.Append("$cBorder└" + ("─" * ($w - 2)) + "┘$cReset") | Out-Null
+        while ($renderedRows -lt $pageSize) {
+            $sb.AppendLine("$cBorder$bV" + (" " * ($w - 2)) + "$bV$cReset") | Out-Null
+            $renderedRows++
+        }
+    }
+
+    # Detail Panel
+    $sb.AppendLine("$cBorder$bML" + ([string]$bH * ($w - 2)) + "$bMR$cReset") | Out-Null
+    if ($totalCount -gt 0 -and $selectedIndex -lt $totalCount) {
+        $sel = $filtered[$selectedIndex]
+        $pub = if ($sel.Publisher) { $sel.Publisher } else { "-" }
+        if ($pub.Length -gt ($w - 18)) { $pub = $pub.Substring(0, $w - 21) + "..." }
+        
+        $loc = if ($sel.InstallLocation) { $sel.InstallLocation } else { "-" }
+        if ($loc.Length -gt ($w - 18)) { $loc = $loc.Substring(0, $w - 21) + "..." }
+
+        $pLine = "  Publisher : $pub".PadRight($w - 2)
+        $lLine = "  Lokasi    : $loc".PadRight($w - 2)
+        $sb.AppendLine("$cBorder$bV$cDim$pLine$cBorder$bV$cReset") | Out-Null
+        $sb.AppendLine("$cBorder$bV$cDim$lLine$cBorder$bV$cReset") | Out-Null
+    } else {
+        $sb.AppendLine("$cBorder$bV" + (" " * ($w - 2)) + "$bV$cReset") | Out-Null
+        $sb.AppendLine("$cBorder$bV" + (" " * ($w - 2)) + "$bV$cReset") | Out-Null
+    }
+
+    # Footer
+    $sb.AppendLine("$cBorder$bML" + ([string]$bH * ($w - 2)) + "$bMR$cReset") | Out-Null
+    $footer = "  [Up/Down] Navigasi   [Enter] Deep Clean   [F5] Refresh   [Esc/Q] Keluar"
+    $sb.AppendLine("$cBorder$bV$cFooter" + $footer.PadRight($w - 2) + "$cBorder$bV$cReset") | Out-Null
+    $sb.Append("$cBorder$bBL" + ([string]$bH * ($w - 2)) + "$bBR$cReset") | Out-Null
 
         # Cetak frame utuh dalam 1 operasi atomik
         [Console]::Write($sb.ToString())
