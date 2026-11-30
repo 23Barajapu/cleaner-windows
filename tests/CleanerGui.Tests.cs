@@ -418,12 +418,175 @@ namespace CleanerWindows.Tests
             AssertEqual(5, UninstallRunner.RunUninstaller(fallbackApp, "", ""), "RunUninstaller falls back to UninstallString");
         }
 
+        private static void TestCleanerExecutor()
+        {
+            Console.WriteLine("Running CleanerExecutor tests...");
+
+            AssertEqual(
+                "\"App\\\\Path\"=\"C:\\\\Program Files\\\\Test \\\"App\\\"\"",
+                CleanerExecutor.FormatRegValueEntry("App\\Path", "C:\\Program Files\\Test \"App\"", RegistryValueKind.String),
+                "FormatRegValueEntry escapes backslash and quotes in REG_SZ"
+            );
+
+            AssertEqual(
+                "\"Enabled\"=dword:00000001",
+                CleanerExecutor.FormatRegValueEntry("Enabled", 1, RegistryValueKind.DWord),
+                "FormatRegValueEntry formats DWord as lowercase 8-digit hex"
+            );
+
+            string expandEntry = CleanerExecutor.FormatRegValueEntry("Expand", "%SystemRoot%\\app.exe", RegistryValueKind.ExpandString);
+            AssertTrue(
+                expandEntry.StartsWith("\"Expand\"=hex(2):", StringComparison.Ordinal) &&
+                expandEntry.EndsWith(",00,00", StringComparison.Ordinal),
+                "FormatRegValueEntry formats ExpandString with hex(2): and UTF-16LE null terminator"
+            );
+
+            AssertEqual(
+                "@=\"DefaultVal\"",
+                CleanerExecutor.FormatRegValueEntry("", "DefaultVal", RegistryValueKind.String),
+                "FormatRegValueEntry formats empty name as @="
+            );
+
+            string qwordEntry = CleanerExecutor.FormatRegValueEntry("BigNum", 1L, RegistryValueKind.QWord);
+            AssertEqual(
+                "\"BigNum\"=hex(b):01,00,00,00,00,00,00,00",
+                qwordEntry,
+                "FormatRegValueEntry formats QWord as hex(b): little-endian bytes"
+            );
+
+            string binEntry = CleanerExecutor.FormatRegValueEntry("Bin", new byte[] { 0xDE, 0xAD, 0xBE, 0xEF }, RegistryValueKind.Binary);
+            AssertEqual(
+                "\"Bin\"=hex:de,ad,be,ef",
+                binEntry,
+                "FormatRegValueEntry formats Binary as hex:"
+            );
+
+            string multiEntry = CleanerExecutor.FormatRegValueEntry("Multi", new string[] { "A", "B" }, RegistryValueKind.MultiString);
+            AssertEqual(
+                "\"Multi\"=hex(7):41,00,00,00,42,00,00,00,00,00",
+                multiEntry,
+                "FormatRegValueEntry formats MultiString as hex(7): UTF-16LE double-null terminated"
+            );
+
+            // Happy-path ExecuteCleanup with temp dir, temp file, and temp HKCU registry key/value.
+            string tempRoot = Path.Combine(Path.GetTempPath(), "CleanerExecTest_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string targetDir = Path.Combine(tempRoot, "AppDir");
+            string targetFile = Path.Combine(tempRoot, "LooseFile.txt");
+            string backupDir = Path.Combine(tempRoot, "BackupOut");
+            const string tempRegSubKey = @"Software\CleanerWindowsUnitTestTemp";
+            const string tempRegFull = @"HKCU:\" + tempRegSubKey;
+            const string tempValRegSubKey = @"Software\CleanerWindowsUnitTestTempVal";
+            const string tempValRegFull = @"HKCU:\" + tempValRegSubKey;
+
+            Directory.CreateDirectory(targetDir);
+            File.WriteAllText(Path.Combine(targetDir, "inside.txt"), "hello");
+            File.WriteAllText(targetFile, "loose");
+
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(tempRegSubKey))
+                {
+                    k.SetValue("App\\Path", "C:\\Test \"App\"", RegistryValueKind.String);
+                    k.SetValue("Enabled", 1, RegistryValueKind.DWord);
+                    k.SetValue("Expand", "%SystemRoot%\\app.exe", RegistryValueKind.ExpandString);
+                    using (RegistryKey sub = k.CreateSubKey("Child"))
+                    {
+                        sub.SetValue("ChildVal", "ok", RegistryValueKind.String);
+                    }
+                }
+                using (RegistryKey vk = Registry.CurrentUser.CreateSubKey(tempValRegSubKey))
+                {
+                    vk.SetValue("TargetValue", "remove-me", RegistryValueKind.String);
+                    vk.SetValue("KeepValue", "keep-me", RegistryValueKind.String);
+                }
+
+                AppEntry app = new AppEntry { DisplayName = "Unit Test App" };
+                ResidualReport selected = new ResidualReport();
+                selected.Folders.Add(targetDir);
+                selected.Files.Add(targetFile);
+                selected.RegistryKeys.Add(tempRegFull);
+                selected.RegistryValues.Add(new RegistryValueItem(tempValRegFull, "TargetValue"));
+
+                CleanupResult res = CleanerExecutor.ExecuteCleanup(app, selected, true, backupDir);
+                string expectedRegPath = Path.Combine(backupDir, "backup.reg");
+
+                AssertEqual(0, res.Failures.Count, "ExecuteCleanup happy path produces 0 failures");
+                AssertEqual(false, Directory.Exists(targetDir), "ExecuteCleanup deletes selected temp folder");
+                AssertEqual(false, File.Exists(targetFile), "ExecuteCleanup deletes selected temp file");
+                AssertTrue(File.Exists(expectedRegPath), "ExecuteCleanup creates backup.reg in backupRootOverride");
+
+                byte[] rawBytes = File.ReadAllBytes(expectedRegPath);
+                AssertTrue(rawBytes.Length >= 2 && rawBytes[0] == 0xFF && rawBytes[1] == 0xFE, "backup.reg starts with UTF-16LE BOM");
+                string regText = System.Text.Encoding.Unicode.GetString(rawBytes);
+                AssertTrue(regText.IndexOf("Windows Registry Editor Version 5.00", StringComparison.Ordinal) >= 0, "backup.reg has RegEdit5 header");
+                AssertTrue(regText.IndexOf("[HKEY_CURRENT_USER\\" + tempRegSubKey + "\\Child]", StringComparison.OrdinalIgnoreCase) >= 0, "backup.reg exports child subkeys recursively");
+                AssertTrue(regText.IndexOf("\"TargetValue\"=\"remove-me\"", StringComparison.Ordinal) >= 0, "backup.reg exports selected RegistryValueItem");
+
+                using (RegistryKey checkDeleted = Registry.CurrentUser.OpenSubKey(tempRegSubKey, false))
+                {
+                    AssertTrue(checkDeleted == null, "ExecuteCleanup deletes selected HKCU temp key after backup");
+                }
+                using (RegistryKey checkValKey = Registry.CurrentUser.OpenSubKey(tempValRegSubKey, false))
+                {
+                    AssertTrue(checkValKey != null, "ExecuteCleanup preserves parent key of RegistryValueItem");
+                    AssertTrue(checkValKey.GetValue("TargetValue") == null, "ExecuteCleanup deletes selected RegistryValueItem");
+                    AssertEqual("keep-me", Convert.ToString(checkValKey.GetValue("KeepValue")), "ExecuteCleanup preserves sibling values");
+                }
+            }
+            finally
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(tempRegSubKey, false); } catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(tempValRegSubKey, false); } catch { }
+                try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { }
+            }
+
+            // Abort-on-backup-failure test: file-blocked backupDir prevents writing backup.reg.
+            string abortRoot = Path.Combine(Path.GetTempPath(), "CleanerExecAbort_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(abortRoot);
+            string blockingFile = Path.Combine(abortRoot, "blocked_backup_dir");
+            File.WriteAllText(blockingFile, "not a directory");
+
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(tempRegSubKey))
+                {
+                    k.SetValue("PreserveMe", "still-here", RegistryValueKind.String);
+                }
+
+                AppEntry app = new AppEntry { DisplayName = "Abort Test" };
+                ResidualReport selected = new ResidualReport();
+                selected.RegistryKeys.Add(tempRegFull);
+
+                CleanupResult abortRes = CleanerExecutor.ExecuteCleanup(app, selected, true, blockingFile);
+                AssertTrue(abortRes.Failures.Count > 0, "ExecuteCleanup records failure when backupRootOverride is invalid/blocked");
+                AssertEqual(0, abortRes.Succeeded.Count, "ExecuteCleanup does not succeed on registry delete when backup fails");
+
+                using (RegistryKey stillExists = Registry.CurrentUser.OpenSubKey(tempRegSubKey, false))
+                {
+                    AssertTrue(stillExists != null, "ExecuteCleanup preserves registry key when backup write fails");
+                }
+
+                // Safety guard re-check test: unsafe folder/key must be rejected.
+                ResidualReport unsafeSelected = new ResidualReport();
+                unsafeSelected.Folders.Add("C:\\Windows");
+                unsafeSelected.RegistryKeys.Add("HKCU:\\Software");
+                CleanupResult unsafeRes = CleanerExecutor.ExecuteCleanup(app, unsafeSelected, true, Path.Combine(abortRoot, "safe_bkp"));
+                AssertTrue(unsafeRes.Failures.Count >= 2, "ExecuteCleanup blocks unsafe folder and unsafe registry key");
+            }
+            finally
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(tempRegSubKey, false); } catch { }
+                try { if (Directory.Exists(abortRoot)) Directory.Delete(abortRoot, true); } catch { }
+            }
+        }
+
         public static int Main(string[] args)
         {
             TestSafetyGuards();
             TestAppScanner();
             TestResidualScanner();
             TestUninstallRunner();
+            TestCleanerExecutor();
 
             Console.WriteLine();
             Console.WriteLine("Test Summary: " + _passed + " passed, " + _failed + " failed.");
