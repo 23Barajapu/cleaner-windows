@@ -312,11 +312,118 @@ namespace CleanerWindows.Tests
             }
         }
 
+        private static void TestUninstallRunner()
+        {
+            Console.WriteLine("Running UninstallRunner tests...");
+
+            AssertEqual(
+                "MsiExec.exe /X{BCF4CF24-88AB-45E1-A6E6-40C8278A70C5} /l*v \"C:\\Temp\\a.log\"",
+                UninstallRunner.ResolveUninstallCommand("MsiExec.exe /I{BCF4CF24-88AB-45E1-A6E6-40C8278A70C5} /l*v \"C:\\Temp\\a.log\""),
+                "ResolveUninstallCommand rewrites msiexec /I to /X preserving args"
+            );
+            AssertEqual(
+                "msiexec /X{C3CCF7FB-0F9D-453C-B061-6A388FEAF6A5}",
+                UninstallRunner.ResolveUninstallCommand("msiexec /i {C3CCF7FB-0F9D-453C-B061-6A388FEAF6A5}"),
+                "ResolveUninstallCommand rewrites lowercase msiexec /i with space"
+            );
+            AssertEqual(
+                "",
+                UninstallRunner.ResolveUninstallCommand("   "),
+                "ResolveUninstallCommand returns empty for whitespace"
+            );
+            AssertEqual(
+                "\"C:\\Program Files\\Vendor\\uninst.exe\" /S",
+                UninstallRunner.ResolveUninstallCommand("\"C:\\Program Files\\Vendor\\uninst.exe\" /S"),
+                "ResolveUninstallCommand leaves non-msiexec command unchanged"
+            );
+
+            string exe;
+            string cmdArgs;
+            bool splitQuoted = UninstallRunner.SplitCommandLine("\"C:\\Program Files\\Vendor\\uninst.exe\" /S /norestart", out exe, out cmdArgs);
+            AssertEqual(true, splitQuoted, "SplitCommandLine parses quoted path");
+            AssertEqual("C:\\Program Files\\Vendor\\uninst.exe", exe, "SplitCommandLine extracts quoted exe path");
+            AssertEqual("/S /norestart", cmdArgs, "SplitCommandLine extracts arguments after quoted path");
+
+            bool splitUnquoted = UninstallRunner.SplitCommandLine("msiexec.exe /x {GUID}", out exe, out cmdArgs);
+            AssertEqual(true, splitUnquoted, "SplitCommandLine parses unquoted path");
+            AssertEqual("msiexec.exe", exe, "SplitCommandLine extracts unquoted exe path");
+            AssertEqual("/x {GUID}", cmdArgs, "SplitCommandLine extracts arguments after unquoted path");
+
+            bool splitEmpty = UninstallRunner.SplitCommandLine("   ", out exe, out cmdArgs);
+            AssertEqual(false, splitEmpty, "SplitCommandLine returns false for whitespace");
+
+            AssertEqual(
+                "KLLOGIN=\"KLAdmin\" KLPASSWD=\"p@ss\"\"1\" /qn /norestart",
+                UninstallRunner.BuildKasperskyMsiArgs("KLAdmin", "p@ss\"1"),
+                "BuildKasperskyMsiArgs formats login and escapes quotes in password"
+            );
+            AssertEqual(
+                "KLPASSWD=\"secret\" /qn /norestart",
+                UninstallRunner.BuildKasperskyMsiArgs("", "secret"),
+                "BuildKasperskyMsiArgs omits KLLOGIN when login is empty"
+            );
+            AssertEqual(
+                "",
+                UninstallRunner.BuildKasperskyMsiArgs("KLAdmin", ""),
+                "BuildKasperskyMsiArgs returns empty string when password is empty"
+            );
+
+            AssertEqual(ResidualPolicy.AbortScan, UninstallRunner.GetResidualPolicy(1602, false), "GetResidualPolicy returns AbortScan for 1602");
+            AssertEqual(ResidualPolicy.WarnAndUnchecked, UninstallRunner.GetResidualPolicy(1603, false), "GetResidualPolicy returns WarnAndUnchecked for 1603");
+            AssertEqual(ResidualPolicy.PreCheckAll, UninstallRunner.GetResidualPolicy(0, false), "GetResidualPolicy returns PreCheckAll for 0");
+            AssertEqual(ResidualPolicy.PreCheckAll, UninstallRunner.GetResidualPolicy(3010, false), "GetResidualPolicy returns PreCheckAll for 3010");
+            AssertEqual(ResidualPolicy.PreCheckAll, UninstallRunner.GetResidualPolicy(1641, false), "GetResidualPolicy returns PreCheckAll for 1641");
+            AssertEqual(ResidualPolicy.PreCheckAll, UninstallRunner.GetResidualPolicy(1, true), "GetResidualPolicy returns PreCheckAll for orphan regardless of exit code");
+
+            string klHint = UninstallRunner.GetExitCodeHint(VendorKind.Kaspersky, 1603);
+            AssertTrue(
+                klHint.IndexOf("Self-Defense", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                klHint.IndexOf("kavremover", StringComparison.OrdinalIgnoreCase) >= 0,
+                "GetExitCodeHint(Kaspersky, 1603) mentions Self-Defense and kavremover"
+            );
+            string klAgentHint = UninstallRunner.GetExitCodeHint(VendorKind.KasperskyAgent, 1603);
+            AssertTrue(
+                klAgentHint.IndexOf("Self-Defense", StringComparison.OrdinalIgnoreCase) >= 0,
+                "GetExitCodeHint(KasperskyAgent, 1603) mentions Self-Defense"
+            );
+            string fgHint = UninstallRunner.GetExitCodeHint(VendorKind.Fortinet, 1603);
+            AssertTrue(
+                fgHint.IndexOf("FCRemove.exe", StringComparison.OrdinalIgnoreCase) >= 0,
+                "GetExitCodeHint(Fortinet, 1603) mentions FCRemove.exe"
+            );
+            AssertEqual("", UninstallRunner.GetExitCodeHint(VendorKind.None, 0), "GetExitCodeHint(None, 0) returns empty string");
+
+            AppEntry orphanApp = new AppEntry
+            {
+                DisplayName = "Orphan",
+                IsOrphan = true,
+                UninstallString = "cmd.exe /c exit 9"
+            };
+            AssertEqual(0, UninstallRunner.RunUninstaller(orphanApp, "", ""), "RunUninstaller returns 0 for orphan app");
+
+            AppEntry quietApp = new AppEntry
+            {
+                DisplayName = "QuietPref",
+                QuietUninstallString = "cmd.exe /c exit 7",
+                UninstallString = "cmd.exe /c exit 9"
+            };
+            AssertEqual(7, UninstallRunner.RunUninstaller(quietApp, "", ""), "RunUninstaller prefers QuietUninstallString over UninstallString");
+
+            AppEntry fallbackApp = new AppEntry
+            {
+                DisplayName = "Fallback",
+                QuietUninstallString = "",
+                UninstallString = "cmd.exe /c exit 5"
+            };
+            AssertEqual(5, UninstallRunner.RunUninstaller(fallbackApp, "", ""), "RunUninstaller falls back to UninstallString");
+        }
+
         public static int Main(string[] args)
         {
             TestSafetyGuards();
             TestAppScanner();
             TestResidualScanner();
+            TestUninstallRunner();
 
             Console.WriteLine();
             Console.WriteLine("Test Summary: " + _passed + " passed, " + _failed + " failed.");

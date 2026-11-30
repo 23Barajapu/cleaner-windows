@@ -10,7 +10,7 @@ if not exist "%CSC%" (
 if not exist dist mkdir dist
 
 echo Compiling CleanerGui.Tests.exe...
-"%CSC%" /nologo /out:dist\CleanerGui.Tests.exe src\Models.cs src\SafetyGuards.cs src\AppScanner.cs src\ResidualScanner.cs tests\CleanerGui.Tests.cs
+"%CSC%" /nologo /out:dist\CleanerGui.Tests.exe src\Models.cs src\SafetyGuards.cs src\AppScanner.cs src\ResidualScanner.cs src\UninstallRunner.cs tests\CleanerGui.Tests.cs
 if errorlevel 1 exit /b %errorlevel%
 
 echo Running CleanerGui.Tests.exe...
