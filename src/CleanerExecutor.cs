@@ -134,12 +134,18 @@ namespace CleanerWindows
                     {
                         continue;
                     }
-                    if (classFilters.Contains(svcName))
+                    string trimmedSvc = svcName.Trim();
+                    if (classFilters.Contains(trimmedSvc))
                     {
-                        result.Failures.Add("Blocked class-filter service: " + svcName);
+                        result.Failures.Add("Blocked class-filter service: " + trimmedSvc);
                         continue;
                     }
-                    StopAndDeleteService(svcName.Trim(), result);
+                    if (SafetyGuards.IsProtectedActiveKasperskyDriver(trimmedSvc))
+                    {
+                        result.Failures.Add("Blocked active Kaspersky kernel driver service: " + trimmedSvc);
+                        continue;
+                    }
+                    StopAndDeleteService(trimmedSvc, result);
                 }
             }
 

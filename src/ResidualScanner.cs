@@ -206,31 +206,19 @@ namespace CleanerWindows
                     }
 
                     string img = AppScanner.GetRegistryString(props, "ImagePath");
-                    if (!Regex.IsMatch(img, @"Kaspersky|KES|KLIF|klbackup|klflt|klhk|klim6|klpd|klpnp|klupd|kltap|klkbd|klmou|kldisk", RegexOptions.IgnoreCase))
+                    if (!SafetyGuards.IsKasperskyDriverImagePath(img))
                     {
                         return true;
                     }
 
                     long svcType = AppScanner.GetRegistryInt64(props, "Type");
-                    if (svcType == 1 || svcType == 2)
-                    {
-                        string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                        string resolved = Regex.Replace(img, @"^""([^""]+)"".*$", "$1");
-                        resolved = Regex.Replace(resolved, @"^\\SystemRoot\\", winDir + "\\", RegexOptions.IgnoreCase);
-                        resolved = Regex.Replace(resolved, @"^system32\\", winDir + "\\System32\\", RegexOptions.IgnoreCase).Trim();
-                        if (!string.IsNullOrEmpty(resolved) && SafeFileExists(resolved))
-                        {
-                            return true;
-                        }
-                    }
+                    return SafetyGuards.IsProtectedActiveKasperskyDriver(svcName, img, svcType);
                 }
             }
             catch
             {
                 return true;
             }
-
-            return false;
         }
 
         private static List<string> BuildNameKeywords(string appName)
@@ -944,18 +932,6 @@ namespace CleanerWindows
             if (seenKeys.Add(cleanPath))
             {
                 foundRegKeys.Add(cleanPath);
-            }
-        }
-
-        private static bool SafeFileExists(string path)
-        {
-            try
-            {
-                return File.Exists(path);
-            }
-            catch
-            {
-                return false;
             }
         }
     }

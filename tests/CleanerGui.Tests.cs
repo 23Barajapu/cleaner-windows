@@ -572,6 +572,85 @@ namespace CleanerWindows.Tests
                 unsafeSelected.RegistryKeys.Add("HKCU:\\Software");
                 CleanupResult unsafeRes = CleanerExecutor.ExecuteCleanup(app, unsafeSelected, true, Path.Combine(abortRoot, "safe_bkp"));
                 AssertTrue(unsafeRes.Failures.Count >= 2, "ExecuteCleanup blocks unsafe folder and unsafe registry key");
+
+                // Active Kaspersky driver path resolution unit checks (\??\, \SystemRoot\, system32\, Type 1/2 vs 16).
+                string dummySys = Path.Combine(abortRoot, "klflt_dummy.sys");
+                File.WriteAllText(dummySys, "dummy");
+                AssertEqual(
+                    true,
+                    SafetyGuards.IsProtectedActiveKasperskyDriver("klflt_dummy", "\\??\\" + dummySys, 1),
+                    "IsProtectedActiveKasperskyDriver resolves \\??\\ prefix for Type=1"
+                );
+                AssertEqual(
+                    false,
+                    SafetyGuards.IsProtectedActiveKasperskyDriver("klflt_dummy", "\\??\\" + dummySys + ".missing", 1),
+                    "IsProtectedActiveKasperskyDriver returns false when driver file does not exist"
+                );
+                AssertEqual(
+                    false,
+                    SafetyGuards.IsProtectedActiveKasperskyDriver("klflt_dummy", "\\??\\" + dummySys, 16),
+                    "IsProtectedActiveKasperskyDriver returns false for Type=16 user-mode service"
+                );
+                AssertEqual(
+                    false,
+                    SafetyGuards.IsProtectedActiveKasperskyDriver("otherdrv", "\\??\\" + dummySys, 1),
+                    "IsProtectedActiveKasperskyDriver returns false for non-kl service name"
+                );
+                AssertEqual(
+                    false,
+                    SafetyGuards.IsProtectedActiveKasperskyDriver("klNonExistentUnitTestService_12345"),
+                    "IsProtectedActiveKasperskyDriver returns false for non-existent service"
+                );
+
+                // Whitespace-padded class filter driver service must be blocked before sc.exe delete.
+                HashSet<string> classFilters = SafetyGuards.GetClassFilterNames();
+                string sampleFilter = null;
+                foreach (string f in classFilters)
+                {
+                    sampleFilter = f;
+                    break;
+                }
+                if (!string.IsNullOrEmpty(sampleFilter))
+                {
+                    ResidualReport filterSelected = new ResidualReport();
+                    filterSelected.Services.Add("  " + sampleFilter + "  ");
+                    CleanupResult filterRes = CleanerExecutor.ExecuteCleanup(app, filterSelected, true, Path.Combine(abortRoot, "filter_bkp"));
+                    AssertEqual(0, filterRes.Succeeded.Count, "ExecuteCleanup does not delete whitespace-padded class filter driver");
+                    AssertTrue(
+                        filterRes.Failures.Count == 1 &&
+                        filterRes.Failures[0].IndexOf("Blocked class-filter service: " + sampleFilter, StringComparison.OrdinalIgnoreCase) >= 0,
+                        "ExecuteCleanup records Blocked class-filter service for whitespace-padded " + sampleFilter
+                    );
+                }
+
+                // Active Kaspersky .sys kernel driver service (not in Control\Class filters) must be blocked before sc.exe delete.
+                string sampleActiveKlDriver = null;
+                using (RegistryKey svcRoot = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(@"SYSTEM\CurrentControlSet\Services", false))
+                {
+                    if (svcRoot != null)
+                    {
+                        foreach (string sName in svcRoot.GetSubKeyNames())
+                        {
+                            if (!classFilters.Contains(sName) && SafetyGuards.IsProtectedActiveKasperskyDriver(sName))
+                            {
+                                sampleActiveKlDriver = sName;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!string.IsNullOrEmpty(sampleActiveKlDriver))
+                {
+                    ResidualReport klDrvSelected = new ResidualReport();
+                    klDrvSelected.Services.Add(" " + sampleActiveKlDriver + " ");
+                    CleanupResult klDrvRes = CleanerExecutor.ExecuteCleanup(app, klDrvSelected, true, Path.Combine(abortRoot, "kldrv_bkp"));
+                    AssertEqual(0, klDrvRes.Succeeded.Count, "ExecuteCleanup does not delete active Kaspersky kernel driver");
+                    AssertTrue(
+                        klDrvRes.Failures.Count == 1 &&
+                        klDrvRes.Failures[0].IndexOf("Blocked active Kaspersky kernel driver service: " + sampleActiveKlDriver, StringComparison.OrdinalIgnoreCase) >= 0,
+                        "ExecuteCleanup records Blocked active Kaspersky kernel driver service for " + sampleActiveKlDriver
+                    );
+                }
             }
             finally
             {

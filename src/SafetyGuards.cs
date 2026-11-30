@@ -398,6 +398,100 @@ namespace CleanerWindows
             }
         }
 
+        private static readonly Regex KasperskyDriverImageRegex = new Regex(
+            @"Kaspersky|KES|KLIF|klbackup|klflt|klhk|klim6|klpd|klpnp|klupd|kltap|klkbd|klmou|kldisk|klelam|klgse|klids|klwtp",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled
+        );
+
+        public static bool IsProtectedActiveKasperskyDriver(string serviceName)
+        {
+            if (string.IsNullOrWhiteSpace(serviceName))
+            {
+                return false;
+            }
+
+            string trimmed = serviceName.Trim();
+            if (!Regex.IsMatch(trimmed, @"^kl", RegexOptions.IgnoreCase))
+            {
+                return false;
+            }
+
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey props = baseKey.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + trimmed, false))
+                {
+                    if (props == null)
+                    {
+                        return false;
+                    }
+
+                    object rawImg = props.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                    string img = rawImg != null ? Convert.ToString(rawImg) : string.Empty;
+
+                    object rawType = props.GetValue("Type");
+                    long svcType = 0;
+                    if (rawType != null)
+                    {
+                        long.TryParse(Convert.ToString(rawType), out svcType);
+                    }
+
+                    return IsProtectedActiveKasperskyDriver(trimmed, img, svcType);
+                }
+            }
+            catch
+            {
+                // Fail safe: treat inaccessible kl* driver service entries (e.g. Self-Defense protected) as active.
+                return true;
+            }
+        }
+
+        internal static bool IsKasperskyDriverImagePath(string imagePath)
+        {
+            return !string.IsNullOrWhiteSpace(imagePath) && KasperskyDriverImageRegex.IsMatch(imagePath);
+        }
+
+        internal static bool IsProtectedActiveKasperskyDriver(string serviceName, string imagePath, long serviceType)
+        {
+            if (string.IsNullOrWhiteSpace(serviceName) ||
+                !Regex.IsMatch(serviceName.Trim(), @"^kl", RegexOptions.IgnoreCase))
+            {
+                return false;
+            }
+
+            if (serviceType != 1 && serviceType != 2)
+            {
+                return false;
+            }
+
+            if (!IsKasperskyDriverImagePath(imagePath))
+            {
+                return false;
+            }
+
+            string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            string resolved = imagePath.Trim();
+            resolved = Regex.Replace(resolved, @"^""([^""]+)"".*$", "$1");
+            resolved = Regex.Replace(resolved, @"^\\\?\?\\", string.Empty, RegexOptions.IgnoreCase);
+            resolved = Regex.Replace(resolved, @"^\\SystemRoot\\", winDir + "\\", RegexOptions.IgnoreCase);
+            resolved = Regex.Replace(resolved, @"^system32\\", winDir + "\\System32\\", RegexOptions.IgnoreCase).Trim();
+            resolved = Environment.ExpandEnvironmentVariables(resolved);
+
+            if (string.IsNullOrEmpty(resolved))
+            {
+                return false;
+            }
+
+            try
+            {
+                return File.Exists(resolved);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static string MapHiveToShortPrefix(string head)
         {
             string clean = head.TrimEnd(':');
