@@ -106,9 +106,183 @@ namespace CleanerWindows.Tests
             AssertTrue(cleanup.Succeeded != null && cleanup.Failures != null, "CleanupResult initializes lists");
         }
 
+        private static bool ContainsStringIgnoreCase(List<string> items, string target)
+        {
+            foreach (string item in items)
+            {
+                if (string.Equals(item, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool AnyContainsIgnoreCase(List<string> items, string substring)
+        {
+            foreach (string item in items)
+            {
+                if (item != null && item.IndexOf(substring, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void AssertResidualsSafe(ResidualReport report, string label)
+        {
+            foreach (string regKey in report.RegistryKeys)
+            {
+                if (!SafetyGuards.IsSafeRegistryKey(regKey))
+                {
+                    AssertTrue(false, label + " unsafe registry key: " + regKey);
+                    return;
+                }
+            }
+            AssertTrue(true, label + " all RegistryKeys pass IsSafeRegistryKey (" + report.RegistryKeys.Count + " keys)");
+
+            foreach (string folder in report.Folders)
+            {
+                string trimmed = folder.TrimEnd('\\');
+                if (string.Equals(trimmed, "C:\\Windows", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(trimmed, "C:\\Program Files", StringComparison.OrdinalIgnoreCase) ||
+                    !SafetyGuards.IsSafeFolderPath(folder))
+                {
+                    AssertTrue(false, label + " unsafe folder path: " + folder);
+                    return;
+                }
+            }
+            AssertTrue(true, label + " Folders never contain C:\\Windows or C:\\Program Files (" + report.Folders.Count + " folders)");
+        }
+
+        private static void TestAppScanner()
+        {
+            Console.WriteLine("Running AppScanner tests...");
+
+            AssertEqual(
+                "Kaspersky Endpoint Security",
+                AppScanner.NormalizeAppText("Kaspersky\u00A0Endpoint\u00A0Security"),
+                "NormalizeAppText replaces NBSP with regular space"
+            );
+            AssertEqual(
+                "",
+                AppScanner.NormalizeAppText("   \u00A0  "),
+                "NormalizeAppText returns empty string for whitespace-only input"
+            );
+
+            AssertEqual(
+                VendorKind.Fortinet,
+                AppScanner.GetAppVendorKind("FortiClient VPN", "Fortinet Inc."),
+                "GetAppVendorKind detects Fortinet"
+            );
+            AssertEqual(
+                VendorKind.KasperskyAgent,
+                AppScanner.GetAppVendorKind("Kaspersky Security Center Network Agent", "Kaspersky"),
+                "GetAppVendorKind detects KasperskyAgent"
+            );
+            AssertEqual(
+                VendorKind.Kaspersky,
+                AppScanner.GetAppVendorKind("Kaspersky Endpoint Security for Windows", "AO Kaspersky Lab"),
+                "GetAppVendorKind detects Kaspersky"
+            );
+            AssertEqual(
+                VendorKind.None,
+                AppScanner.GetAppVendorKind("7-Zip", "Igor Pavlov"),
+                "GetAppVendorKind returns None for non-vendor app"
+            );
+
+            List<AppEntry> apps = AppScanner.GetInstalledApps();
+            AssertTrue(apps != null && apps.Count > 0, "GetInstalledApps returns Count > 0");
+
+            HashSet<string> dedupCheck = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool hasDuplicate = false;
+            bool hasEmptyName = false;
+            foreach (AppEntry app in apps)
+            {
+                if (string.IsNullOrWhiteSpace(app.DisplayName))
+                {
+                    hasEmptyName = true;
+                    break;
+                }
+                string key = app.DisplayName + "|" + (app.DisplayVersion ?? string.Empty);
+                if (!dedupCheck.Add(key))
+                {
+                    hasDuplicate = true;
+                    break;
+                }
+            }
+            AssertEqual(false, hasEmptyName, "GetInstalledApps has no empty DisplayName");
+            AssertEqual(false, hasDuplicate, "GetInstalledApps has no duplicate DisplayName|DisplayVersion pairs");
+        }
+
+        private static void TestResidualScanner()
+        {
+            Console.WriteLine("Running ResidualScanner tests...");
+
+            List<string> noSvc = ResidualScanner.GetVendorServices(VendorKind.None);
+            AssertEqual(0, noSvc.Count, "GetVendorServices(None) returns empty list");
+
+            AppEntry agentApp = new AppEntry
+            {
+                DisplayName = "Kaspersky Security Center Network Agent",
+                Publisher = "Kaspersky",
+                Vendor = VendorKind.KasperskyAgent
+            };
+            ResidualReport agentReport = ResidualScanner.FindResiduals(agentApp);
+            AssertEqual(false, ContainsStringIgnoreCase(agentReport.Services, "AVP.KES.12.12"), "KasperskyAgent services exclude AVP.KES.12.12");
+            AssertEqual(false, AnyContainsIgnoreCase(agentReport.Folders, "KES."), "KasperskyAgent folders exclude KES.");
+            AssertEqual(false, AnyContainsIgnoreCase(agentReport.RegistryKeys, "BF7FCC3CD9F0C3540B16A683F8AE6F5A"), "KasperskyAgent registry excludes BF7FCC3CD9F0C3540B16A683F8AE6F5A");
+
+            AppEntry kesApp = new AppEntry
+            {
+                DisplayName = "Kaspersky Endpoint Security for Windows",
+                Publisher = "AO Kaspersky Lab",
+                Vendor = VendorKind.Kaspersky
+            };
+            ResidualReport kesReport = ResidualScanner.FindResiduals(kesApp);
+            AssertEqual(false, AnyContainsIgnoreCase(kesReport.RegistryKeys, "42FC4FCBBA881E546A6E048C72A8075C"), "Kaspersky registry excludes 42FC4FCBBA881E546A6E048C72A8075C");
+
+            HashSet<string> classFilters = SafetyGuards.GetClassFilterNames();
+            bool anyClassFilterService = false;
+            foreach (string svc in kesReport.Services)
+            {
+                if (classFilters.Contains(svc))
+                {
+                    anyClassFilterService = true;
+                    break;
+                }
+            }
+            AssertEqual(false, anyClassFilterService, "Kaspersky services exclude all Control\\Class filter drivers");
+
+            AppEntry fortinetApp = new AppEntry
+            {
+                DisplayName = "FortiClient VPN",
+                Publisher = "Fortinet Inc.",
+                Vendor = VendorKind.Fortinet
+            };
+            ResidualReport fortinetReport = ResidualScanner.FindResiduals(fortinetApp);
+
+            AppEntry fakeWinApp = new AppEntry
+            {
+                DisplayName = "Microsoft Windows System",
+                Publisher = "Microsoft Corporation",
+                InstallLocation = "C:\\Windows",
+                Vendor = VendorKind.None
+            };
+            ResidualReport fakeWinReport = ResidualScanner.FindResiduals(fakeWinApp);
+
+            AssertResidualsSafe(fortinetReport, "Fortinet");
+            AssertResidualsSafe(agentReport, "KasperskyAgent");
+            AssertResidualsSafe(kesReport, "Kaspersky");
+            AssertResidualsSafe(fakeWinReport, "Microsoft Windows System");
+        }
+
         public static int Main(string[] args)
         {
             TestSafetyGuards();
+            TestAppScanner();
+            TestResidualScanner();
 
             Console.WriteLine();
             Console.WriteLine("Test Summary: " + _passed + " passed, " + _failed + " failed.");
