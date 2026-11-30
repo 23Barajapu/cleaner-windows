@@ -26,6 +26,7 @@ namespace CleanerWindows
         }
 
         private readonly TreeView _treeView;
+        private readonly Label _lblSubtitle;
         private readonly Button _btnSelectAll;
         private readonly Button _btnClearAll;
         private readonly Label _lblSelectionCount;
@@ -44,6 +45,11 @@ namespace CleanerWindows
             get { return _treeView; }
         }
 
+        internal Label SubtitleLabel
+        {
+            get { return _lblSubtitle; }
+        }
+
         public ResidualDialog(
             AppEntry app,
             ResidualReport report,
@@ -57,14 +63,7 @@ namespace CleanerWindows
             AppEntry targetApp = app ?? new AppEntry();
             ResidualReport source = report ?? new ResidualReport();
 
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = Theme.UiFont;
-            MinimumSize = new Size(700, 520);
-            Size = new Size(800, 620);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            Text = "Pratinjau Sisa Aplikasi";
+            SuspendLayout();
 
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
@@ -92,15 +91,16 @@ namespace CleanerWindows
             lblTitle.Text = "Pratinjau Item Sisa Aplikasi";
             lblTitle.Margin = new Padding(0, 0, 0, 2);
 
-            Label lblSubtitle = new Label();
-            lblSubtitle.AutoSize = true;
-            lblSubtitle.Text = string.IsNullOrWhiteSpace(targetApp.DisplayName)
+            _lblSubtitle = new Label();
+            _lblSubtitle.AutoSize = true;
+            _lblSubtitle.UseMnemonic = false;
+            _lblSubtitle.Text = string.IsNullOrWhiteSpace(targetApp.DisplayName)
                 ? "Periksa daftar item yang akan dibersihkan."
                 : ("Aplikasi: " + targetApp.DisplayName);
-            Theme.SetRole(lblSubtitle, ThemeRole.MutedText);
+            Theme.SetRole(_lblSubtitle, ThemeRole.MutedText);
 
             headerPanel.Controls.Add(lblTitle, 0, 0);
-            headerPanel.Controls.Add(lblSubtitle, 0, 1);
+            headerPanel.Controls.Add(_lblSubtitle, 0, 1);
 
             // 2. Policy warning or exit code notice
             Panel noticePanel = BuildPolicyNoticePanel(targetApp, policy, uninstallerExitCode, root);
@@ -276,7 +276,20 @@ namespace CleanerWindows
             root.Controls.Add(actions, 0, 5);
 
             Controls.Add(root);
+
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Font = Theme.UiFont;
+            MinimumSize = new Size(700, 520);
+            ClientSize = new Size(784, 581);
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            Text = "Pratinjau Sisa Aplikasi";
             CancelButton = _btnSkip;
+
+            ResumeLayout(false);
+            PerformLayout();
 
             PopulateTree(source, policy == ResidualPolicy.PreCheckAll);
             SyncSelectedReportAndSummary();
@@ -337,6 +350,7 @@ namespace CleanerWindows
 
                 Label lblWarn = new Label();
                 lblWarn.AutoSize = true;
+                lblWarn.UseMnemonic = false;
                 lblWarn.Font = Theme.UiFont;
                 Theme.SetRole(lblWarn, ThemeRole.WarningText);
 
@@ -372,6 +386,7 @@ namespace CleanerWindows
 
                 Label lblHint = new Label();
                 lblHint.AutoSize = true;
+                lblHint.UseMnemonic = false;
                 lblHint.Text = hint;
 
                 widthHost.SizeChanged += delegate

@@ -26,14 +26,7 @@ namespace CleanerWindows
             CleanupResult safeResult = result ?? new CleanupResult();
             _backupDir = safeResult.BackupDirectory ?? string.Empty;
 
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = Theme.UiFont;
-            MinimumSize = new Size(560, 400);
-            Size = new Size(640, 460);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            Text = "Ringkasan Pembersihan";
+            SuspendLayout();
 
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
@@ -57,6 +50,7 @@ namespace CleanerWindows
             string appName = app != null ? app.DisplayName : "Aplikasi";
             Label lblStats = new Label();
             lblStats.AutoSize = true;
+            lblStats.UseMnemonic = false;
             lblStats.Text = appName + " | Berhasil: " + safeResult.Succeeded.Count + " item, Gagal: " + safeResult.Failures.Count + " item.";
             lblStats.Margin = new Padding(0, 0, 0, 10);
             Theme.SetRole(lblStats, ThemeRole.MutedText);
@@ -117,8 +111,21 @@ namespace CleanerWindows
             root.Controls.Add(actions, 0, 4);
 
             Controls.Add(root);
+
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Font = Theme.UiFont;
+            MinimumSize = new Size(560, 400);
+            ClientSize = new Size(624, 421);
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            Text = "Ringkasan Pembersihan";
             AcceptButton = btnClose;
             CancelButton = btnClose;
+
+            ResumeLayout(false);
+            PerformLayout();
 
             Theme.Apply(this, palette ?? Theme.Light);
         }
@@ -261,6 +268,7 @@ namespace CleanerWindows
     {
         private readonly bool _autoLoad;
         private bool _isBusy;
+        private bool _isLoadingApps;
         private bool _hasLoadedOnce;
         private ThemePalette _currentPalette;
         private List<AppEntry> _allApps;
@@ -298,6 +306,46 @@ namespace CleanerWindows
         private ProgressBar _progressOperation;
         private Label _lblOperationStatus;
         private Button _btnUninstall;
+
+        internal Button UninstallButton
+        {
+            get { return _btnUninstall; }
+        }
+
+        internal Label DetailNameLabel
+        {
+            get { return _lblDetailName; }
+        }
+
+        internal Label DetailMetaLabel
+        {
+            get { return _lblDetailMeta; }
+        }
+
+        internal ListView AppListView
+        {
+            get { return _listView; }
+        }
+
+        internal Panel LoadingPanel
+        {
+            get { return _pnlLoading; }
+        }
+
+        internal Panel EmptyPanel
+        {
+            get { return _pnlEmpty; }
+        }
+
+        internal Button RefreshEmptyButton
+        {
+            get { return _btnRefreshEmpty; }
+        }
+
+        internal Panel ErrorBannerPanel
+        {
+            get { return _pnlErrorBanner; }
+        }
 
         public MainForm() : this(true)
         {
@@ -470,12 +518,7 @@ namespace CleanerWindows
 
         private void InitializeUi()
         {
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = Theme.UiFont;
-            MinimumSize = new Size(760, 520);
-            Size = new Size(960, 680);
-            StartPosition = FormStartPosition.CenterScreen;
-            Text = "Cleaner Windows";
+            SuspendLayout();
 
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
@@ -510,6 +553,17 @@ namespace CleanerWindows
             root.Controls.Add(detailsBorder, 0, 4);
 
             Controls.Add(root);
+
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Font = Theme.UiFont;
+            MinimumSize = new Size(760, 520);
+            ClientSize = new Size(944, 641);
+            StartPosition = FormStartPosition.CenterScreen;
+            Text = "Cleaner Windows";
+
+            ResumeLayout(false);
+            PerformLayout();
         }
 
         private TableLayoutPanel BuildHeaderPanel()
@@ -669,6 +723,7 @@ namespace CleanerWindows
 
             _lblErrorBanner = new Label();
             _lblErrorBanner.AutoSize = true;
+            _lblErrorBanner.UseMnemonic = false;
             _lblErrorBanner.Anchor = AnchorStyles.Left;
             _lblErrorBanner.Margin = new Padding(0, 3, 12, 3);
             Theme.SetRole(_lblErrorBanner, ThemeRole.ErrorText);
@@ -773,6 +828,7 @@ namespace CleanerWindows
 
             _lblLoadingText = new Label();
             _lblLoadingText.AutoSize = true;
+            _lblLoadingText.UseMnemonic = false;
             _lblLoadingText.Anchor = AnchorStyles.None;
             _lblLoadingText.Font = Theme.UiSubheadingFont;
             _lblLoadingText.Text = "Memindai aplikasi terpasang...";
@@ -803,6 +859,7 @@ namespace CleanerWindows
 
             _lblEmptyMessage = new Label();
             _lblEmptyMessage.AutoSize = true;
+            _lblEmptyMessage.UseMnemonic = false;
             _lblEmptyMessage.Anchor = AnchorStyles.None;
             _lblEmptyMessage.Font = Theme.UiSubheadingFont;
             _lblEmptyMessage.Text = "Tidak ada aplikasi yang cocok dengan pencarian.";
@@ -875,11 +932,13 @@ namespace CleanerWindows
 
             _lblDetailName = new Label();
             _lblDetailName.AutoSize = true;
+            _lblDetailName.UseMnemonic = false;
             _lblDetailName.Font = Theme.UiSubheadingFont;
             _lblDetailName.Text = "Belum ada aplikasi dipilih";
 
             _lblDetailMeta = new Label();
             _lblDetailMeta.AutoSize = true;
+            _lblDetailMeta.UseMnemonic = false;
             _lblDetailMeta.Anchor = AnchorStyles.Right;
             _lblDetailMeta.Text = string.Empty;
             Theme.SetRole(_lblDetailMeta, ThemeRole.MutedText);
@@ -953,12 +1012,14 @@ namespace CleanerWindows
 
             _lblOperationStatus = new Label();
             _lblOperationStatus.AutoSize = true;
+            _lblOperationStatus.UseMnemonic = false;
             _lblOperationStatus.Anchor = AnchorStyles.Left;
             _lblOperationStatus.Text = "Siap.";
             Theme.SetRole(_lblOperationStatus, ThemeRole.MutedText);
 
             _btnUninstall = new Button();
             _btnUninstall.Text = "Uninstall & Clean";
+            _btnUninstall.UseMnemonic = false;
             _btnUninstall.AutoSize = true;
             _btnUninstall.MinimumSize = new Size(156, 36);
             _btnUninstall.Padding = new Padding(16, 6, 16, 6);
@@ -1050,6 +1111,30 @@ namespace CleanerWindows
             _btnUninstall.Enabled = !_isBusy && _listView.Visible && _listView.SelectedItems.Count == 1;
         }
 
+        internal void BeginListLoading()
+        {
+            HideErrorBanner();
+            _isLoadingApps = true;
+            SetBusyState(true, "Memindai aplikasi terpasang...", true);
+        }
+
+        internal void CompleteRefreshApps(List<AppEntry> scanned, Exception scanError)
+        {
+            _isLoadingApps = false;
+            if (scanError != null)
+            {
+                _allApps = new List<AppEntry>();
+                SetBusyState(false, "Gagal memindai daftar aplikasi.");
+                ApplyFilter();
+                ShowErrorBanner("Gagal memindai aplikasi terpasang: " + scanError.Message);
+                return;
+            }
+
+            _allApps = scanned ?? new List<AppEntry>();
+            SetBusyState(false, "Siap. Ditemukan " + _allApps.Count + " aplikasi.");
+            ApplyFilter();
+        }
+
         private void RefreshAppsAsync()
         {
             if (_isBusy)
@@ -1057,8 +1142,7 @@ namespace CleanerWindows
                 return;
             }
 
-            HideErrorBanner();
-            SetBusyState(true, "Memindai aplikasi terpasang...", true);
+            BeginListLoading();
 
             Task.Run(delegate
             {
@@ -1075,18 +1159,7 @@ namespace CleanerWindows
 
                 RunOnUiThread(delegate
                 {
-                    if (scanError != null)
-                    {
-                        _allApps = new List<AppEntry>();
-                        ApplyFilter();
-                        SetBusyState(false, "Gagal memindai daftar aplikasi.");
-                        ShowErrorBanner("Gagal memindai aplikasi terpasang: " + scanError.Message);
-                        return;
-                    }
-
-                    _allApps = scanned ?? new List<AppEntry>();
-                    SetBusyState(false, "Siap. Ditemukan " + _allApps.Count + " aplikasi.");
-                    ApplyFilter();
+                    CompleteRefreshApps(scanned, scanError);
                 });
             });
         }
@@ -1137,7 +1210,7 @@ namespace CleanerWindows
                 _lblCount.Text = _filteredApps.Count + " dari " + _allApps.Count + " aplikasi";
             }
 
-            if (_pnlLoading.Visible)
+            if (_isLoadingApps)
             {
                 return;
             }

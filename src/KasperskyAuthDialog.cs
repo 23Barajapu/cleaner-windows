@@ -6,6 +6,7 @@ namespace CleanerWindows
 {
     public sealed class KasperskyAuthDialog : Form
     {
+        private readonly Label _lblTitle;
         private readonly TextBox _txtLogin;
         private readonly TextBox _txtPassword;
         private readonly CheckBox _chkShowPassword;
@@ -14,6 +15,11 @@ namespace CleanerWindows
 
         public string KasperskyLogin { get; private set; }
         public string KasperskyPassword { get; private set; }
+
+        internal Label TitleLabel
+        {
+            get { return _lblTitle; }
+        }
 
         public KasperskyAuthDialog() : this(string.Empty, Theme.Light)
         {
@@ -24,19 +30,12 @@ namespace CleanerWindows
             KasperskyLogin = string.Empty;
             KasperskyPassword = string.Empty;
 
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = Theme.UiFont;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterParent;
-            MinimumSize = new Size(460, 300);
-            ClientSize = new Size(500, 315);
-            Text = "Autentikasi Uninstall Kaspersky";
+            SuspendLayout();
 
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
+            root.AutoSize = true;
+            root.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             root.Padding = new Padding(16);
             root.ColumnCount = 1;
             root.RowCount = 5;
@@ -46,13 +45,15 @@ namespace CleanerWindows
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            Label lblTitle = new Label();
-            lblTitle.AutoSize = true;
-            lblTitle.Font = Theme.UiSubheadingFont;
-            lblTitle.Text = string.IsNullOrWhiteSpace(appName)
+            _lblTitle = new Label();
+            _lblTitle.AutoSize = true;
+            _lblTitle.UseMnemonic = false;
+            _lblTitle.Font = Theme.UiSubheadingFont;
+            _lblTitle.MaximumSize = new Size(450, 0);
+            _lblTitle.Text = string.IsNullOrWhiteSpace(appName)
                 ? "Kredensial Uninstall Kaspersky (Opsional)"
                 : ("Uninstall: " + appName);
-            lblTitle.Margin = new Padding(0, 0, 0, 4);
+            _lblTitle.Margin = new Padding(0, 0, 0, 4);
 
             Label lblDesc = new Label();
             lblDesc.AutoSize = true;
@@ -64,7 +65,7 @@ namespace CleanerWindows
             root.SizeChanged += delegate
             {
                 int wrapWidth = Math.Max(240, root.ClientSize.Width - root.Padding.Horizontal - 4);
-                lblTitle.MaximumSize = new Size(wrapWidth, 0);
+                _lblTitle.MaximumSize = new Size(wrapWidth, 0);
                 lblDesc.MaximumSize = new Size(wrapWidth, 0);
             };
 
@@ -100,7 +101,7 @@ namespace CleanerWindows
             _chkShowPassword.Text = "Tampilkan password";
             _chkShowPassword.Cursor = Cursors.Hand;
             _chkShowPassword.TabIndex = 2;
-            _chkShowPassword.Margin = new Padding(0, 0, 0, 8);
+            _chkShowPassword.Margin = new Padding(0, 0, 0, 10);
             _chkShowPassword.CheckedChanged += delegate
             {
                 _txtPassword.UseSystemPasswordChar = !_chkShowPassword.Checked;
@@ -120,17 +121,18 @@ namespace CleanerWindows
 
             Panel spacer = new Panel();
             spacer.Dock = DockStyle.Fill;
-            spacer.Height = 4;
+            spacer.Size = new Size(10, 6);
 
             FlowLayoutPanel actions = new FlowLayoutPanel();
             actions.Dock = DockStyle.Fill;
             actions.FlowDirection = FlowDirection.RightToLeft;
             actions.AutoSize = true;
             actions.WrapContents = false;
-            actions.Margin = new Padding(0, 8, 0, 0);
+            actions.Margin = new Padding(0, 10, 0, 0);
 
             _btnCancel = new Button();
             _btnCancel.Text = "Batal";
+            _btnCancel.UseMnemonic = false;
             _btnCancel.DialogResult = DialogResult.Cancel;
             _btnCancel.AutoSize = true;
             _btnCancel.MinimumSize = new Size(92, 32);
@@ -141,6 +143,7 @@ namespace CleanerWindows
 
             _btnContinue = new Button();
             _btnContinue.Text = "Lanjutkan";
+            _btnContinue.UseMnemonic = false;
             _btnContinue.AutoSize = true;
             _btnContinue.MinimumSize = new Size(110, 32);
             _btnContinue.Padding = new Padding(14, 4, 14, 4);
@@ -158,7 +161,7 @@ namespace CleanerWindows
             actions.Controls.Add(_btnCancel);
             actions.Controls.Add(_btnContinue);
 
-            root.Controls.Add(lblTitle, 0, 0);
+            root.Controls.Add(_lblTitle, 0, 0);
             root.Controls.Add(lblDesc, 0, 1);
             root.Controls.Add(fieldsPanel, 0, 2);
             root.Controls.Add(spacer, 0, 3);
@@ -166,8 +169,24 @@ namespace CleanerWindows
 
             Controls.Add(root);
 
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            Font = Theme.UiFont;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimumSize = new Size(490, 340);
+            Text = "Autentikasi Uninstall Kaspersky";
+
             AcceptButton = _btnContinue;
             CancelButton = _btnCancel;
+
+            ResumeLayout(false);
+            PerformLayout();
 
             Theme.Apply(this, palette ?? Theme.Light);
         }

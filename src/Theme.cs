@@ -373,6 +373,7 @@ namespace CleanerWindows
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderSize = 1;
             button.Cursor = Cursors.Hand;
+            button.UseMnemonic = false;
 
             ControlStateBox state = ControlStates.GetOrCreateValue(button);
             state.Palette = palette;
@@ -407,7 +408,7 @@ namespace CleanerWindows
                         button.Font,
                         button.ClientRectangle,
                         current.MutedText,
-                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix
                     );
                 };
             }

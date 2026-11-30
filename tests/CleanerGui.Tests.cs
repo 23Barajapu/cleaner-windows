@@ -798,6 +798,9 @@ namespace CleanerWindows.Tests
                 AssertEqual(1, preDlg.SelectedReport.RegistryValues.Count, "ResidualDialog(PreCheckAll) SelectedReport includes RegistryValues");
                 AssertEqual(1, preDlg.SelectedReport.Shortcuts.Count, "ResidualDialog(PreCheckAll) SelectedReport includes Shortcuts");
                 AssertEqual(false, preDlg.PermanentDelete, "ResidualDialog(PreCheckAll) defaults PermanentDelete to false");
+                AssertEqual(AutoScaleMode.Dpi, preDlg.AutoScaleMode, "ResidualDialog uses AutoScaleMode.Dpi");
+                AssertEqual(new SizeF(96f, 96f), preDlg.AutoScaleDimensions, "ResidualDialog sets AutoScaleDimensions to 96x96");
+                AssertEqual(false, preDlg.SubtitleLabel.UseMnemonic, "ResidualDialog SubtitleLabel disables UseMnemonic");
 
                 preDlg.SetAllChecked(false);
                 AssertEqual(0, CountCheckedTreeNodes(preDlg.ResidualTree.Nodes), "ResidualDialog.SetAllChecked(false) unchecks all nodes");
@@ -807,11 +810,15 @@ namespace CleanerWindows.Tests
                 AssertEqual(6, CountCheckedLeafNodes(preDlg.ResidualTree.Nodes), "ResidualDialog.SetAllChecked(true) re-checks all residual nodes");
             }
 
-            using (KasperskyAuthDialog klDlg = new KasperskyAuthDialog("Kaspersky Endpoint Security", Theme.Light))
+            using (KasperskyAuthDialog klDlg = new KasperskyAuthDialog("Kaspersky Endpoint Security & Agent (Long Multi-Line Verification Title)", Theme.Light))
             {
                 AssertEqual("", klDlg.KasperskyLogin, "KasperskyAuthDialog initializes empty login");
                 AssertEqual("", klDlg.KasperskyPassword, "KasperskyAuthDialog initializes empty password");
                 AssertTrue(klDlg.AcceptButton != null && klDlg.CancelButton != null, "KasperskyAuthDialog configures AcceptButton and CancelButton");
+                AssertEqual(AutoScaleMode.Dpi, klDlg.AutoScaleMode, "KasperskyAuthDialog uses AutoScaleMode.Dpi");
+                AssertEqual(new SizeF(96f, 96f), klDlg.AutoScaleDimensions, "KasperskyAuthDialog sets AutoScaleDimensions to 96x96");
+                AssertEqual(true, klDlg.AutoSize, "KasperskyAuthDialog enables AutoSize");
+                AssertEqual(false, klDlg.TitleLabel.UseMnemonic, "KasperskyAuthDialog TitleLabel disables UseMnemonic");
             }
 
             AppEntry klMsiApp = new AppEntry
@@ -838,8 +845,40 @@ namespace CleanerWindows.Tests
             using (MainForm form = new MainForm(false))
             {
                 AssertEqual(AutoScaleMode.Dpi, form.AutoScaleMode, "MainForm uses AutoScaleMode.Dpi");
+                AssertEqual(new SizeF(96f, 96f), form.AutoScaleDimensions, "MainForm sets AutoScaleDimensions to 96x96");
                 AssertEqual(new Size(760, 520), form.MinimumSize, "MainForm sets MinimumSize 760x520");
                 AssertEqual(Theme.Light.Background, form.BackColor, "MainForm starts in Light theme");
+                AssertEqual(false, form.UninstallButton.UseMnemonic, "MainForm Uninstall & Clean button disables UseMnemonic");
+                AssertEqual(false, form.DetailNameLabel.UseMnemonic, "MainForm DetailNameLabel disables UseMnemonic");
+                AssertEqual(false, form.DetailMetaLabel.UseMnemonic, "MainForm DetailMetaLabel disables UseMnemonic");
+
+                form.Opacity = 0;
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new Point(-32000, -32000);
+                form.Show();
+                Application.DoEvents();
+
+                List<AppEntry> sampleList = new List<AppEntry>();
+                sampleList.Add(new AppEntry { DisplayName = "Foo & Bar", Publisher = "AT&T Inc.", DisplayVersion = "1.0" });
+                form.BeginListLoading();
+                AssertEqual(true, form.LoadingPanel.Visible, "MainForm BeginListLoading shows LoadingPanel");
+                form.CompleteRefreshApps(sampleList, null);
+                AssertEqual(false, form.LoadingPanel.Visible, "MainForm CompleteRefreshApps(success) hides LoadingPanel");
+                AssertEqual(true, form.AppListView.Visible, "MainForm CompleteRefreshApps(success) shows AppListView");
+                AssertEqual("Foo & Bar", form.DetailNameLabel.Text, "MainForm preserves & in DetailNameLabel");
+
+                form.BeginListLoading();
+                form.CompleteRefreshApps(null, new InvalidOperationException("Simulasi gagal scan"));
+                AssertEqual(false, form.LoadingPanel.Visible, "MainForm CompleteRefreshApps(error) hides LoadingPanel");
+                AssertEqual(false, form.AppListView.Visible, "MainForm CompleteRefreshApps(error) hides AppListView");
+                AssertEqual(true, form.EmptyPanel.Visible, "MainForm CompleteRefreshApps(error) shows EmptyPanel");
+                AssertEqual(true, form.RefreshEmptyButton.Visible, "MainForm CompleteRefreshApps(error) shows RefreshEmptyButton");
+                AssertEqual(true, form.ErrorBannerPanel.Visible, "MainForm CompleteRefreshApps(error) shows ErrorBannerPanel");
+                AssertEqual(false, form.UninstallButton.Enabled, "MainForm CompleteRefreshApps(error) disables UninstallButton");
+                AssertEqual("Belum ada aplikasi dipilih", form.DetailNameLabel.Text, "MainForm CompleteRefreshApps(error) resets DetailNameLabel");
+
+                form.Close();
             }
         }
 
