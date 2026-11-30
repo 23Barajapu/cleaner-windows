@@ -6,8 +6,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Cleaner Windows")]
 [assembly: AssemblyDescription("Windows Deep Uninstaller & Root Cleaner")]
 [assembly: AssemblyProduct("Cleaner Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 
 namespace CleanerWindows
 {
