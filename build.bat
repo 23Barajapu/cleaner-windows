@@ -1,0 +1,18 @@
+@echo off
+setlocal
+set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+
+if not exist "%CSC%" (
+    echo [ERROR] C# compiler not found at "%CSC%"
+    exit /b 1
+)
+
+if not exist dist mkdir dist
+
+echo Compiling CleanerGui.Tests.exe...
+"%CSC%" /nologo /out:dist\CleanerGui.Tests.exe src\Models.cs src\SafetyGuards.cs tests\CleanerGui.Tests.cs
+if errorlevel 1 exit /b %errorlevel%
+
+echo Running CleanerGui.Tests.exe...
+dist\CleanerGui.Tests.exe
+exit /b %errorlevel%

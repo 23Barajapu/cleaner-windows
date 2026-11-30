@@ -3,4 +3,5 @@ fortinet/
 kaspersky/
 .worktrees/
 .superpowers/
+dist/
 
