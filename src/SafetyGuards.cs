@@ -92,11 +92,13 @@ namespace CleanerWindows
             }
 
             // Block System32, SysWOW64, Drivers, and WinSxS (exact and any descendant).
+            string sysDir = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string sysX86Dir = Environment.GetFolderPath(Environment.SpecialFolder.SystemX86);
             string[] protectedTrees = new string[]
             {
-                Environment.GetFolderPath(Environment.SpecialFolder.System),
-                Environment.GetFolderPath(Environment.SpecialFolder.SystemX86),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers"),
+                sysDir,
+                sysX86Dir,
+                string.IsNullOrEmpty(sysDir) ? string.Empty : Path.Combine(sysDir, "drivers"),
                 root.TrimEnd('\\') + "\\Windows\\System32",
                 root.TrimEnd('\\') + "\\Windows\\SysWOW64",
                 root.TrimEnd('\\') + "\\Windows\\System32\\drivers",
@@ -140,10 +142,14 @@ namespace CleanerWindows
                 }
             }
 
-            string tempRoot = Path.GetTempPath().TrimEnd('\\');
-            if (string.Equals(full, tempRoot, StringComparison.OrdinalIgnoreCase))
+            string rawTemp = Path.GetTempPath();
+            if (!string.IsNullOrWhiteSpace(rawTemp))
             {
-                return false;
+                string tempRoot = Path.GetFullPath(rawTemp).TrimEnd('\\');
+                if (string.Equals(full, tempRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
             }
 
             return true;
@@ -215,8 +221,9 @@ namespace CleanerWindows
             string head = slashIdx >= 0 ? trimmed.Substring(0, slashIdx) : trimmed;
             string rest = slashIdx >= 0 ? trimmed.Substring(slashIdx + 1).TrimStart('\\') : string.Empty;
 
-            string shortHive = MapHiveToShortPrefix(head);
-            if (shortHive == null)
+            RegistryHive unusedHive;
+            string shortHive;
+            if (!TryMapHive(head, out unusedHive, out shortHive))
             {
                 return trimmed;
             }
@@ -236,35 +243,11 @@ namespace CleanerWindows
             }
 
             int slashIdx = trimmed.IndexOf('\\');
-            string head = (slashIdx >= 0 ? trimmed.Substring(0, slashIdx) : trimmed).TrimEnd(':');
+            string head = slashIdx >= 0 ? trimmed.Substring(0, slashIdx) : trimmed;
             string rest = slashIdx >= 0 ? trimmed.Substring(slashIdx + 1).TrimStart('\\') : string.Empty;
 
-            if (string.Equals(head, "HKLM", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(head, "HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase))
-            {
-                hive = RegistryHive.LocalMachine;
-            }
-            else if (string.Equals(head, "HKCU", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(head, "HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase))
-            {
-                hive = RegistryHive.CurrentUser;
-            }
-            else if (string.Equals(head, "HKCR", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(head, "HKEY_CLASSES_ROOT", StringComparison.OrdinalIgnoreCase))
-            {
-                hive = RegistryHive.ClassesRoot;
-            }
-            else if (string.Equals(head, "HKU", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(head, "HKEY_USERS", StringComparison.OrdinalIgnoreCase))
-            {
-                hive = RegistryHive.Users;
-            }
-            else if (string.Equals(head, "HKCC", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(head, "HKEY_CURRENT_CONFIG", StringComparison.OrdinalIgnoreCase))
-            {
-                hive = RegistryHive.CurrentConfig;
-            }
-            else
+            string unusedPrefix;
+            if (!TryMapHive(head, out hive, out unusedPrefix))
             {
                 return false;
             }
@@ -492,35 +475,198 @@ namespace CleanerWindows
             }
         }
 
-        private static string MapHiveToShortPrefix(string head)
+        internal static bool RegistryKeyExists(string path)
         {
-            string clean = head.TrimEnd(':');
+            try
+            {
+                using (RegistryKey key = OpenRegistryKey(path))
+                {
+                    return key != null;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static RegistryKey OpenRegistryKey(string path)
+        {
+            RegistryHive hive;
+            string subKey;
+            if (!TryParseRegistryPath(path, out hive, out subKey))
+            {
+                return null;
+            }
+
+            RegistryView view = hive == RegistryHive.LocalMachine ? RegistryView.Registry64 : RegistryView.Default;
+            if (string.IsNullOrEmpty(subKey))
+            {
+                return RegistryKey.OpenBaseKey(hive, view);
+            }
+
+            using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
+            {
+                return baseKey.OpenSubKey(subKey, false);
+            }
+        }
+
+        internal static string GetRegistryString(RegistryKey key, string valueName)
+        {
+            if (key == null)
+            {
+                return string.Empty;
+            }
+            try
+            {
+                object val = key.GetValue(valueName);
+                return val != null ? Convert.ToString(val) : string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        internal static long GetRegistryInt64(RegistryKey key, string valueName)
+        {
+            if (key == null)
+            {
+                return 0;
+            }
+            try
+            {
+                object val = key.GetValue(valueName);
+                if (val == null)
+                {
+                    return 0;
+                }
+                if (val is int)
+                {
+                    return (int)val;
+                }
+                if (val is long)
+                {
+                    return (long)val;
+                }
+                long parsed;
+                if (long.TryParse(Convert.ToString(val), out parsed))
+                {
+                    return parsed;
+                }
+            }
+            catch
+            {
+                return 0;
+            }
+            return 0;
+        }
+
+        internal static string GetProgramFiles64()
+        {
+            string p64 = Environment.GetEnvironmentVariable("ProgramW6432");
+            if (!string.IsNullOrEmpty(p64))
+            {
+                return p64;
+            }
+            return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        }
+
+        internal static string GetProgramFilesX86()
+        {
+            string p86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
+            if (!string.IsNullOrEmpty(p86))
+            {
+                return p86;
+            }
+            return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        }
+
+        internal static string SafeCombine(string baseDir, string child)
+        {
+            if (string.IsNullOrEmpty(baseDir) || string.IsNullOrEmpty(child))
+            {
+                return string.Empty;
+            }
+            try
+            {
+                return Path.Combine(baseDir, child);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        internal static string NormalizeAppText(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+            return Regex.Replace(text, @"[\u00A0\s]+", " ").Trim();
+        }
+
+        internal static VendorKind DetectVendorKind(string displayName, string publisher)
+        {
+            string haystack = (displayName ?? string.Empty) + " " + (publisher ?? string.Empty);
+            if (Regex.IsMatch(haystack, @"FortiClient|Fortinet", RegexOptions.IgnoreCase))
+            {
+                return VendorKind.Fortinet;
+            }
+            if (Regex.IsMatch(haystack, @"Kaspersky", RegexOptions.IgnoreCase))
+            {
+                if (Regex.IsMatch(haystack, @"Network\s*Agent|klnagent", RegexOptions.IgnoreCase))
+                {
+                    return VendorKind.KasperskyAgent;
+                }
+                return VendorKind.Kaspersky;
+            }
+            return VendorKind.None;
+        }
+
+        private static bool TryMapHive(string head, out RegistryHive hive, out string shortPrefix)
+        {
+            string clean = (head ?? string.Empty).TrimEnd(':');
             if (string.Equals(clean, "HKLM", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase))
             {
-                return "HKLM:";
+                hive = RegistryHive.LocalMachine;
+                shortPrefix = "HKLM:";
+                return true;
             }
             if (string.Equals(clean, "HKCU", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "HKEY_CURRENT_USER", StringComparison.OrdinalIgnoreCase))
             {
-                return "HKCU:";
+                hive = RegistryHive.CurrentUser;
+                shortPrefix = "HKCU:";
+                return true;
             }
             if (string.Equals(clean, "HKCR", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "HKEY_CLASSES_ROOT", StringComparison.OrdinalIgnoreCase))
             {
-                return "HKCR:";
+                hive = RegistryHive.ClassesRoot;
+                shortPrefix = "HKCR:";
+                return true;
             }
             if (string.Equals(clean, "HKU", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "HKEY_USERS", StringComparison.OrdinalIgnoreCase))
             {
-                return "HKU:";
+                hive = RegistryHive.Users;
+                shortPrefix = "HKU:";
+                return true;
             }
             if (string.Equals(clean, "HKCC", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(clean, "HKEY_CURRENT_CONFIG", StringComparison.OrdinalIgnoreCase))
             {
-                return "HKCC:";
+                hive = RegistryHive.CurrentConfig;
+                shortPrefix = "HKCC:";
+                return true;
             }
-            return null;
+
+            hive = RegistryHive.LocalMachine;
+            shortPrefix = null;
+            return false;
         }
 
         private static void AppendReversed(StringBuilder sb, string value)

@@ -350,6 +350,9 @@ namespace CleanerWindows
                 case ThemeRole.MutedText:
                     label.ForeColor = palette.MutedText;
                     break;
+                case ThemeRole.HeadingText:
+                    label.ForeColor = palette.Text;
+                    break;
                 case ThemeRole.WarningText:
                     label.ForeColor = palette.WarningText;
                     break;
@@ -364,6 +367,12 @@ namespace CleanerWindows
 
         private static void ApplyTextBox(TextBox textBox, ThemeRole role, ThemePalette palette)
         {
+            if (role == ThemeRole.MonoReadOnly)
+            {
+                textBox.BackColor = palette.Surface;
+                textBox.ForeColor = palette.Text;
+                return;
+            }
             textBox.BackColor = palette.Surface;
             textBox.ForeColor = palette.Text;
         }

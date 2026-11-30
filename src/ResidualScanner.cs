@@ -89,7 +89,7 @@ namespace CleanerWindows
 
             try
             {
-                using (RegistryKey svcRoot = AppScanner.OpenRegistryKey(@"HKLM:\SYSTEM\CurrentControlSet\Services"))
+                using (RegistryKey svcRoot = SafetyGuards.OpenRegistryKey(@"HKLM:\SYSTEM\CurrentControlSet\Services"))
                 {
                     if (svcRoot == null)
                     {
@@ -150,7 +150,7 @@ namespace CleanerWindows
             string installLoc = app.InstallLocation ?? string.Empty;
             VendorKind vendor = app.Vendor != VendorKind.None
                 ? app.Vendor
-                : AppScanner.GetAppVendorKind(appName, publisher);
+                : SafetyGuards.DetectVendorKind(appName, publisher);
 
             List<string> nameKeywords = BuildNameKeywords(appName);
 
@@ -205,13 +205,13 @@ namespace CleanerWindows
                         return true;
                     }
 
-                    string img = AppScanner.GetRegistryString(props, "ImagePath");
+                    string img = SafetyGuards.GetRegistryString(props, "ImagePath");
                     if (!SafetyGuards.IsKasperskyDriverImagePath(img))
                     {
                         return true;
                     }
 
-                    long svcType = AppScanner.GetRegistryInt64(props, "Type");
+                    long svcType = SafetyGuards.GetRegistryInt64(props, "Type");
                     return SafetyGuards.IsProtectedActiveKasperskyDriver(svcName, img, svcType);
                 }
             }
@@ -266,11 +266,11 @@ namespace CleanerWindows
             {
                 foreach (string kw in nameKeywords)
                 {
-                    AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(baseDir, kw));
+                    AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(baseDir, kw));
                     if (!string.IsNullOrEmpty(publisher) && publisher.Length >= 3)
                     {
-                        string pubDir = AppScanner.SafeCombine(baseDir, publisher);
-                        AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(pubDir, kw));
+                        string pubDir = SafetyGuards.SafeCombine(baseDir, publisher);
+                        AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(pubDir, kw));
                     }
                 }
             }
@@ -286,9 +286,9 @@ namespace CleanerWindows
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                AppScanner.GetProgramFiles64(),
-                AppScanner.GetProgramFilesX86(),
-                AppScanner.SafeCombine(userProfile, ".config"),
+                SafetyGuards.GetProgramFiles64(),
+                SafetyGuards.GetProgramFilesX86(),
+                SafetyGuards.SafeCombine(userProfile, ".config"),
                 userProfile
             };
 
@@ -325,25 +325,25 @@ namespace CleanerWindows
             {
                 foreach (string baseDir in targetDirs)
                 {
-                    AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(baseDir, "Fortinet"));
-                    AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(baseDir, "FortiClient"));
+                    AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(baseDir, "Fortinet"));
+                    AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(baseDir, "FortiClient"));
                 }
             }
             else if (vendor == VendorKind.KasperskyAgent)
             {
                 foreach (string baseDir in targetDirs)
                 {
-                    string klRoot = AppScanner.SafeCombine(baseDir, "Kaspersky Lab");
-                    AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(klRoot, "NetworkAgent"));
+                    string klRoot = SafetyGuards.SafeCombine(baseDir, "Kaspersky Lab");
+                    AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(klRoot, "NetworkAgent"));
                 }
             }
             else if (vendor == VendorKind.Kaspersky)
             {
                 foreach (string baseDir in targetDirs)
                 {
-                    string klRoot = AppScanner.SafeCombine(baseDir, "Kaspersky Lab");
+                    string klRoot = SafetyGuards.SafeCombine(baseDir, "Kaspersky Lab");
                     AddKasperskyNonAgentFolders(foundFolders, seenFolders, klRoot);
-                    AddUniqueFolder(foundFolders, seenFolders, AppScanner.SafeCombine(baseDir, "Kaspersky Lab Setup Files"));
+                    AddUniqueFolder(foundFolders, seenFolders, SafetyGuards.SafeCombine(baseDir, "Kaspersky Lab Setup Files"));
                 }
             }
         }
@@ -435,8 +435,8 @@ namespace CleanerWindows
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
-                AppScanner.SafeCombine(appData, @"Microsoft\Windows\Start Menu\Programs"),
-                AppScanner.SafeCombine(programData, @"Microsoft\Windows\Start Menu\Programs")
+                SafetyGuards.SafeCombine(appData, @"Microsoft\Windows\Start Menu\Programs"),
+                SafetyGuards.SafeCombine(programData, @"Microsoft\Windows\Start Menu\Programs")
             };
 
             HashSet<string> seenDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -499,11 +499,11 @@ namespace CleanerWindows
             VendorKind vendor,
             List<string> nameKeywords)
         {
-            bool agentServiceExists = AppScanner.RegistryKeyExists(@"HKLM:\SYSTEM\CurrentControlSet\Services\klnagent");
+            bool agentServiceExists = SafetyGuards.RegistryKeyExists(@"HKLM:\SYSTEM\CurrentControlSet\Services\klnagent");
 
             foreach (string rRoot in BasicRegSearchRoots)
             {
-                if (!AppScanner.RegistryKeyExists(rRoot))
+                if (!SafetyGuards.RegistryKeyExists(rRoot))
                 {
                     continue;
                 }
@@ -547,7 +547,7 @@ namespace CleanerWindows
 
             try
             {
-                using (RegistryKey klKey = AppScanner.OpenRegistryKey(klRegPath))
+                using (RegistryKey klKey = SafetyGuards.OpenRegistryKey(klRegPath))
                 {
                     if (klKey == null)
                     {
@@ -676,7 +676,7 @@ namespace CleanerWindows
             {
                 try
                 {
-                    using (RegistryKey rootKey = AppScanner.OpenRegistryKey(uRoot))
+                    using (RegistryKey rootKey = SafetyGuards.OpenRegistryKey(uRoot))
                     {
                         if (rootKey == null)
                         {
@@ -694,7 +694,7 @@ namespace CleanerWindows
                                         continue;
                                     }
 
-                                    string dName = AppScanner.NormalizeAppText(AppScanner.GetRegistryString(subKey, "DisplayName"));
+                                    string dName = SafetyGuards.NormalizeAppText(SafetyGuards.GetRegistryString(subKey, "DisplayName"));
                                     if (IsUninstallResidualMatch(app, vendor, subName, dName))
                                     {
                                         AddSafeRegKey(uRoot + "\\" + subName, foundRegKeys, seenKeys);
@@ -754,7 +754,7 @@ namespace CleanerWindows
             {
                 try
                 {
-                    using (RegistryKey rootKey = AppScanner.OpenRegistryKey(mRoot))
+                    using (RegistryKey rootKey = SafetyGuards.OpenRegistryKey(mRoot))
                     {
                         if (rootKey == null)
                         {
@@ -794,13 +794,13 @@ namespace CleanerWindows
                         return false;
                     }
 
-                    string productName = AppScanner.GetRegistryString(subKey, "ProductName");
+                    string productName = SafetyGuards.GetRegistryString(subKey, "ProductName");
                     string installDisplayName = string.Empty;
                     using (RegistryKey installProps = subKey.OpenSubKey("InstallProperties", false))
                     {
                         if (installProps != null)
                         {
-                            installDisplayName = AppScanner.GetRegistryString(installProps, "DisplayName");
+                            installDisplayName = SafetyGuards.GetRegistryString(installProps, "DisplayName");
                         }
                     }
 
@@ -824,7 +824,7 @@ namespace CleanerWindows
             {
                 try
                 {
-                    using (RegistryKey rootKey = AppScanner.OpenRegistryKey(sRoot))
+                    using (RegistryKey rootKey = SafetyGuards.OpenRegistryKey(sRoot))
                     {
                         if (rootKey == null)
                         {
@@ -861,7 +861,7 @@ namespace CleanerWindows
             {
                 try
                 {
-                    using (RegistryKey item = AppScanner.OpenRegistryKey(vRoot))
+                    using (RegistryKey item = SafetyGuards.OpenRegistryKey(vRoot))
                     {
                         if (item == null)
                         {
@@ -923,7 +923,7 @@ namespace CleanerWindows
             {
                 return;
             }
-            if (!AppScanner.RegistryKeyExists(keyPath))
+            if (!SafetyGuards.RegistryKeyExists(keyPath))
             {
                 return;
             }

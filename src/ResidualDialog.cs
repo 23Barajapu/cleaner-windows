@@ -90,6 +90,7 @@ namespace CleanerWindows
             lblTitle.Font = Theme.UiHeadingFont;
             lblTitle.Text = "Pratinjau Item Sisa Aplikasi";
             lblTitle.Margin = new Padding(0, 0, 0, 2);
+            Theme.SetRole(lblTitle, ThemeRole.HeadingText);
 
             _lblSubtitle = new Label();
             _lblSubtitle.AutoSize = true;
@@ -448,7 +449,7 @@ namespace CleanerWindows
                 return;
             }
 
-            TreeNode groupNode = new TreeNode(title + " (" + items.Count + ")");
+            TreeNode groupNode = new TreeNode(title);
             groupNode.Tag = category;
             groupNode.Checked = preCheckAll;
 
@@ -471,6 +472,7 @@ namespace CleanerWindows
 
             if (groupNode.Nodes.Count > 0)
             {
+                groupNode.Text = title + " (" + groupNode.Nodes.Count + ")";
                 _treeView.Nodes.Add(groupNode);
             }
         }
@@ -482,7 +484,7 @@ namespace CleanerWindows
                 return;
             }
 
-            TreeNode groupNode = new TreeNode(title + " (" + items.Count + ")");
+            TreeNode groupNode = new TreeNode(title);
             groupNode.Tag = ResidualCategory.RegistryValues;
             groupNode.Checked = preCheckAll;
 
@@ -506,6 +508,7 @@ namespace CleanerWindows
 
             if (groupNode.Nodes.Count > 0)
             {
+                groupNode.Text = title + " (" + groupNode.Nodes.Count + ")";
                 _treeView.Nodes.Add(groupNode);
             }
         }

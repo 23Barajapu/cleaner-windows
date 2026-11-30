@@ -66,44 +66,68 @@ namespace CleanerWindows
 
             Directory.CreateDirectory(backupDir);
             string backupFile = Path.Combine(backupDir, "backup.reg");
+            string tempFile = Path.Combine(backupDir, "backup.reg.tmp");
 
             HashSet<string> exportedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            using (StreamWriter writer = new StreamWriter(backupFile, false, new UnicodeEncoding(false, true)))
+            try
             {
-                writer.WriteLine("Windows Registry Editor Version 5.00");
-                writer.WriteLine();
-
-                if (regKeys != null)
+                using (StreamWriter writer = new StreamWriter(tempFile, false, new UnicodeEncoding(false, true)))
                 {
-                    foreach (string regKeyPath in regKeys)
+                    writer.WriteLine("Windows Registry Editor Version 5.00");
+                    writer.WriteLine();
+
+                    if (regKeys != null)
                     {
-                        if (string.IsNullOrWhiteSpace(regKeyPath))
+                        foreach (string regKeyPath in regKeys)
                         {
-                            continue;
-                        }
-
-                        RegistryHive hive;
-                        string subKey;
-                        if (!SafetyGuards.TryParseRegistryPath(regKeyPath, out hive, out subKey))
-                        {
-                            continue;
-                        }
-
-                        using (RegistryKey key = OpenRegistryKey(hive, subKey, false))
-                        {
-                            if (key != null)
+                            if (string.IsNullOrWhiteSpace(regKeyPath))
                             {
-                                ExportKeyRecursive(writer, hive, subKey, key, exportedKeys);
+                                continue;
+                            }
+
+                            RegistryHive hive;
+                            string subKey;
+                            if (!SafetyGuards.TryParseRegistryPath(regKeyPath, out hive, out subKey))
+                            {
+                                continue;
+                            }
+
+                            using (RegistryKey key = OpenRegistryKey(hive, subKey, false))
+                            {
+                                if (key != null)
+                                {
+                                    ExportKeyRecursive(writer, hive, subKey, key, exportedKeys);
+                                }
                             }
                         }
                     }
+
+                    if (regValues != null)
+                    {
+                        ExportSelectedValues(writer, regValues, exportedKeys);
+                    }
                 }
 
-                if (regValues != null)
+                if (File.Exists(backupFile))
                 {
-                    ExportSelectedValues(writer, regValues, exportedKeys);
+                    File.Delete(backupFile);
                 }
+                File.Move(tempFile, backupFile);
+            }
+            catch
+            {
+                try
+                {
+                    if (File.Exists(tempFile))
+                    {
+                        File.Delete(tempFile);
+                    }
+                }
+                catch
+                {
+                }
+                throw;
             }
 
             return backupFile;
@@ -114,6 +138,17 @@ namespace CleanerWindows
             ResidualReport selected,
             bool permanentDelete,
             string backupRootOverride = null)
+        {
+            return ExecuteCleanup(app, selected, permanentDelete, backupRootOverride, null, null);
+        }
+
+        internal static CleanupResult ExecuteCleanup(
+            AppEntry app,
+            ResidualReport selected,
+            bool permanentDelete,
+            string backupRootOverride,
+            HashSet<string> classFilterOverride,
+            Func<string, bool> protectedDriverOverride)
         {
             CleanupResult result = new CleanupResult();
             string backupDir = ResolveBackupDirectory(app, backupRootOverride);
@@ -127,7 +162,8 @@ namespace CleanerWindows
             // 1. Stop and delete selected services first so locked binaries can be removed.
             if (selected.Services != null)
             {
-                HashSet<string> classFilters = SafetyGuards.GetClassFilterNames();
+                HashSet<string> classFilters = classFilterOverride ?? SafetyGuards.GetClassFilterNames();
+                Func<string, bool> isProtectedDriver = protectedDriverOverride ?? SafetyGuards.IsProtectedActiveKasperskyDriver;
                 foreach (string svcName in selected.Services)
                 {
                     if (string.IsNullOrWhiteSpace(svcName))
@@ -140,7 +176,7 @@ namespace CleanerWindows
                         result.Failures.Add("Blocked class-filter service: " + trimmedSvc);
                         continue;
                     }
-                    if (SafetyGuards.IsProtectedActiveKasperskyDriver(trimmedSvc))
+                    if (isProtectedDriver(trimmedSvc))
                     {
                         result.Failures.Add("Blocked active Kaspersky kernel driver service: " + trimmedSvc);
                         continue;
@@ -298,14 +334,36 @@ namespace CleanerWindows
                         return;
                     }
 
-                    string stdout = proc.StandardOutput.ReadToEnd();
-                    string stderr = proc.StandardError.ReadToEnd();
+                    StringBuilder stdoutSb = new StringBuilder();
+                    StringBuilder stderrSb = new StringBuilder();
+                    object outputSync = new object();
+                    proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null)
+                        {
+                            lock (outputSync) { stdoutSb.AppendLine(e.Data); }
+                        }
+                    };
+                    proc.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null)
+                        {
+                            lock (outputSync) { stderrSb.AppendLine(e.Data); }
+                        }
+                    };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
+
                     if (!proc.WaitForExit(15000))
                     {
                         try { proc.Kill(); } catch { }
                         result.Failures.Add("Timed out deleting service: " + svcName);
                         return;
                     }
+                    proc.WaitForExit();
+
+                    string stdout = stdoutSb.ToString();
+                    string stderr = stderrSb.ToString();
 
                     // Exit code 1060 means the service does not exist (already deleted).
                     if (proc.ExitCode == 0 || proc.ExitCode == 1060)
@@ -816,11 +874,18 @@ namespace CleanerWindows
             }
             try
             {
-                return unchecked((ulong)Convert.ToInt64(value));
+                return Convert.ToUInt64(value);
             }
             catch
             {
-                return 0;
+                try
+                {
+                    return unchecked((ulong)Convert.ToInt64(value));
+                }
+                catch
+                {
+                    return 0;
+                }
             }
         }
     }

@@ -53,6 +53,15 @@ namespace CleanerWindows.Tests
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Program Files"), "IsSafeFolderPath blocks C:\\Program Files");
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Windows\\System32\\drivers"), "IsSafeFolderPath blocks C:\\Windows\\System32\\drivers");
 
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath(null), "IsSafeFolderPath blocks null");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("   "), "IsSafeFolderPath blocks whitespace");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("\\\\server"), "IsSafeFolderPath blocks bare UNC server");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Users"), "IsSafeFolderPath blocks C:\\Users");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\ProgramData"), "IsSafeFolderPath blocks C:\\ProgramData");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath(Path.GetTempPath()), "IsSafeFolderPath blocks temp root");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:/Windows/System32"), "IsSafeFolderPath blocks forward-slash C:/Windows/System32");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Windows\\System32\\drivers\\etc\\hosts"), "IsSafeFolderPath blocks System32 descendant");
+
             string tempDummy = Path.Combine(Path.GetTempPath(), "CleanerDummyTest");
             Directory.CreateDirectory(tempDummy);
             try
@@ -67,6 +76,11 @@ namespace CleanerWindows.Tests
                 }
             }
 
+            AssertEqual(false, SafetyGuards.IsSafeRegistryKey(null), "IsSafeRegistryKey blocks null");
+            AssertEqual(false, SafetyGuards.IsSafeRegistryKey(""), "IsSafeRegistryKey blocks empty string");
+            AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKCR:\\CLSID\\{1234}"), "IsSafeRegistryKey blocks HKCR hive");
+            AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKU:\\.DEFAULT\\Software"), "IsSafeRegistryKey blocks HKU hive");
+            AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKLM:\\Software\\Vendor\\Run"), "IsSafeRegistryKey blocks Run leaf");
             AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKLM:\\Software"), "IsSafeRegistryKey blocks HKLM:\\Software");
             AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKCU:\\Software"), "IsSafeRegistryKey blocks HKCU:\\Software");
             AssertEqual(false, SafetyGuards.IsSafeRegistryKey("HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"), "IsSafeRegistryKey blocks Uninstall leaf");
@@ -81,6 +95,7 @@ namespace CleanerWindows.Tests
             AssertEqual(true, parsed, "TryParseRegistryPath parses HKEY_LOCAL_MACHINE path with brackets");
             AssertEqual(RegistryHive.LocalMachine, hive, "TryParseRegistryPath returns RegistryHive.LocalMachine");
             AssertEqual("SOFTWARE\\Test[1]", subKey, "TryParseRegistryPath extracts subKey with brackets");
+            AssertEqual(false, SafetyGuards.TryParseRegistryPath("INVALID_HIVE\\Software\\Test", out hive, out subKey), "TryParseRegistryPath rejects unknown hive");
 
             AssertEqual(
                 "42FC4FCBBA881E546A6E048C72A8075C",
@@ -92,6 +107,8 @@ namespace CleanerWindows.Tests
                 SafetyGuards.ConvertGuidToPacked("{C3CCF7FB-0F9D-453C-B061-6A388FEAF6A5}"),
                 "ConvertGuidToPacked converts Kaspersky GUID"
             );
+            AssertEqual((string)null, SafetyGuards.ConvertGuidToPacked(null), "ConvertGuidToPacked returns null for null");
+            AssertEqual((string)null, SafetyGuards.ConvertGuidToPacked("not-a-guid"), "ConvertGuidToPacked returns null for non-GUID");
 
             HashSet<string> filters = SafetyGuards.GetClassFilterNames();
             AssertTrue(filters != null, "GetClassFilterNames returns non-null HashSet<string>");
@@ -101,6 +118,12 @@ namespace CleanerWindows.Tests
                 SafetyGuards.NormalizeRegistryPath("Microsoft.PowerShell.Core\\Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Test[1]\\"),
                 "NormalizeRegistryPath normalizes PowerShell registry path"
             );
+            AssertEqual(
+                "HKU:\\S-1-5-18\\Environment",
+                SafetyGuards.NormalizeRegistryPath("HKEY_USERS\\S-1-5-18\\Environment\\"),
+                "NormalizeRegistryPath maps HKEY_USERS to HKU:"
+            );
+            AssertEqual("", SafetyGuards.NormalizeRegistryPath(null), "NormalizeRegistryPath returns empty for null");
 
             ResidualReport report = new ResidualReport();
             AssertTrue(report.Folders != null && report.RegistryValues != null, "ResidualReport initializes lists");
@@ -394,6 +417,33 @@ namespace CleanerWindows.Tests
                 "GetExitCodeHint(Fortinet, 1603) mentions FCRemove.exe"
             );
             AssertEqual("", UninstallRunner.GetExitCodeHint(VendorKind.None, 0), "GetExitCodeHint(None, 0) returns empty string");
+            AssertTrue(
+                UninstallRunner.GetExitCodeHint(VendorKind.None, 1602).IndexOf("1602", StringComparison.Ordinal) >= 0,
+                "GetExitCodeHint(None, 1602) explains user cancellation"
+            );
+            AssertTrue(
+                UninstallRunner.GetExitCodeHint(VendorKind.None, 3010).IndexOf("restart", StringComparison.OrdinalIgnoreCase) >= 0,
+                "GetExitCodeHint(None, 3010) mentions restart"
+            );
+            AssertTrue(
+                UninstallRunner.GetExitCodeHint(VendorKind.None, 1641).IndexOf("restart", StringComparison.OrdinalIgnoreCase) >= 0,
+                "GetExitCodeHint(None, 1641) mentions restart"
+            );
+
+            AssertEqual(true, UninstallRunner.IsCmdExecutable("cmd.exe"), "IsCmdExecutable matches cmd.exe");
+            AssertEqual(true, UninstallRunner.IsCmdExecutable(@"C:\Windows\System32\cmd.exe"), "IsCmdExecutable matches full path to cmd.exe");
+            AssertEqual(false, UninstallRunner.IsCmdExecutable(@"C:\Windows\notepad.exe"), "IsCmdExecutable returns false for non-cmd executable");
+
+            bool threwNullArg = false;
+            try
+            {
+                UninstallRunner.RunUninstaller(null, "", "");
+            }
+            catch (ArgumentNullException)
+            {
+                threwNullArg = true;
+            }
+            AssertEqual(true, threwNullArg, "RunUninstaller(null) throws ArgumentNullException");
 
             AppEntry orphanApp = new AppEntry
             {
@@ -418,6 +468,13 @@ namespace CleanerWindows.Tests
                 UninstallString = "cmd.exe /c exit 5"
             };
             AssertEqual(5, UninstallRunner.RunUninstaller(fallbackApp, "", ""), "RunUninstaller falls back to UninstallString");
+
+            AppEntry cmdFallbackApp = new AppEntry
+            {
+                DisplayName = "CmdFallback",
+                UninstallString = "if 1==1 exit /b 4"
+            };
+            AssertEqual(4, UninstallRunner.RunUninstaller(cmdFallbackApp, "", ""), "RunUninstaller falls back to RunViaCmd for shell builtin");
         }
 
         private static void TestCleanerExecutor()
@@ -454,6 +511,13 @@ namespace CleanerWindows.Tests
                 "\"BigNum\"=hex(b):01,00,00,00,00,00,00,00",
                 qwordEntry,
                 "FormatRegValueEntry formats QWord as hex(b): little-endian bytes"
+            );
+
+            string maxQwordEntry = CleanerExecutor.FormatRegValueEntry("MaxQWord", "18446744073709551615", RegistryValueKind.QWord);
+            AssertEqual(
+                "\"MaxQWord\"=hex(b):ff,ff,ff,ff,ff,ff,ff,ff",
+                maxQwordEntry,
+                "FormatRegValueEntry formats unsigned max QWord string via Convert.ToUInt64"
             );
 
             string binEntry = CleanerExecutor.FormatRegValueEntry("Bin", new byte[] { 0xDE, 0xAD, 0xBE, 0xEF }, RegistryValueKind.Binary);
@@ -602,6 +666,59 @@ namespace CleanerWindows.Tests
                     false,
                     SafetyGuards.IsProtectedActiveKasperskyDriver("klNonExistentUnitTestService_12345"),
                     "IsProtectedActiveKasperskyDriver returns false for non-existent service"
+                );
+
+                // Deterministic class-filter & active Kaspersky driver guard checks (always run regardless of host software).
+                HashSet<string> mockFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "MockFilterDrv" };
+                ResidualReport mockFilterSelected = new ResidualReport();
+                mockFilterSelected.Services.Add("  MockFilterDrv  ");
+                CleanupResult mockFilterRes = CleanerExecutor.ExecuteCleanup(
+                    app,
+                    mockFilterSelected,
+                    true,
+                    Path.Combine(abortRoot, "mock_filter_bkp"),
+                    mockFilters,
+                    delegate { return false; }
+                );
+                AssertEqual(0, mockFilterRes.Succeeded.Count, "ExecuteCleanup blocks deterministic class-filter service");
+                AssertTrue(
+                    mockFilterRes.Failures.Count == 1 &&
+                    mockFilterRes.Failures[0].IndexOf("Blocked class-filter service: MockFilterDrv", StringComparison.Ordinal) >= 0,
+                    "ExecuteCleanup records Blocked class-filter service deterministically"
+                );
+
+                ResidualReport mockKlSelected = new ResidualReport();
+                mockKlSelected.Services.Add(" klMockDrv ");
+                CleanupResult mockKlRes = CleanerExecutor.ExecuteCleanup(
+                    app,
+                    mockKlSelected,
+                    true,
+                    Path.Combine(abortRoot, "mock_kl_bkp"),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+                    delegate(string svc) { return string.Equals(svc, "klMockDrv", StringComparison.OrdinalIgnoreCase); }
+                );
+                AssertEqual(0, mockKlRes.Succeeded.Count, "ExecuteCleanup blocks deterministic active Kaspersky driver");
+                AssertTrue(
+                    mockKlRes.Failures.Count == 1 &&
+                    mockKlRes.Failures[0].IndexOf("Blocked active Kaspersky kernel driver service: klMockDrv", StringComparison.Ordinal) >= 0,
+                    "ExecuteCleanup records Blocked active Kaspersky kernel driver deterministically"
+                );
+
+                // Default backupRootOverride == null resolves under %LOCALAPPDATA%\CleanerWindows\Backups.
+                CleanupResult defaultBackupRes = CleanerExecutor.ExecuteCleanup(
+                    new AppEntry { DisplayName = "My Test:App" },
+                    new ResidualReport(),
+                    false,
+                    null
+                );
+                string expectedBackupPrefix = Path.Combine(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CleanerWindows"),
+                    "Backups"
+                );
+                AssertTrue(
+                    defaultBackupRes.BackupDirectory.StartsWith(expectedBackupPrefix, StringComparison.OrdinalIgnoreCase) &&
+                    defaultBackupRes.BackupDirectory.EndsWith("_My_Test_App", StringComparison.Ordinal),
+                    "ExecuteCleanup resolves null backupRootOverride to %LOCALAPPDATA%\\CleanerWindows\\Backups\\<ts>_<SanitizedName>"
                 );
 
                 // Whitespace-padded class filter driver service must be blocked before sc.exe delete.
@@ -810,6 +927,14 @@ namespace CleanerWindows.Tests
                 AssertEqual(6, CountCheckedLeafNodes(preDlg.ResidualTree.Nodes), "ResidualDialog.SetAllChecked(true) re-checks all residual nodes");
             }
 
+            ResidualReport sparseReport = new ResidualReport();
+            sparseReport.Services.Add("ValidSvc");
+            sparseReport.Services.Add("   ");
+            using (ResidualDialog sparseDlg = new ResidualDialog(sampleApp, sparseReport, ResidualPolicy.PreCheckAll, 0, Theme.Light))
+            {
+                AssertEqual("Services (1)", sparseDlg.ResidualTree.Nodes[0].Text, "ResidualDialog group node label uses actual non-empty node count");
+            }
+
             using (KasperskyAuthDialog klDlg = new KasperskyAuthDialog("Kaspersky Endpoint Security & Agent (Long Multi-Line Verification Title)", Theme.Light))
             {
                 AssertEqual("", klDlg.KasperskyLogin, "KasperskyAuthDialog initializes empty login");
@@ -851,6 +976,8 @@ namespace CleanerWindows.Tests
                 AssertEqual(false, form.UninstallButton.UseMnemonic, "MainForm Uninstall & Clean button disables UseMnemonic");
                 AssertEqual(false, form.DetailNameLabel.UseMnemonic, "MainForm DetailNameLabel disables UseMnemonic");
                 AssertEqual(false, form.DetailMetaLabel.UseMnemonic, "MainForm DetailMetaLabel disables UseMnemonic");
+                AssertEqual(true, form.DetailNameLabel.AutoEllipsis, "MainForm DetailNameLabel enables AutoEllipsis");
+                AssertEqual(true, form.DetailMetaLabel.AutoEllipsis, "MainForm DetailMetaLabel enables AutoEllipsis");
 
                 form.Opacity = 0;
                 form.ShowInTaskbar = false;
@@ -867,6 +994,7 @@ namespace CleanerWindows.Tests
                 AssertEqual(false, form.LoadingPanel.Visible, "MainForm CompleteRefreshApps(success) hides LoadingPanel");
                 AssertEqual(true, form.AppListView.Visible, "MainForm CompleteRefreshApps(success) shows AppListView");
                 AssertEqual("Foo & Bar", form.DetailNameLabel.Text, "MainForm preserves & in DetailNameLabel");
+                AssertEqual(true, form.AppListView.Items[0].Focused, "MainForm CompleteRefreshApps(success) focuses first item");
 
                 form.BeginListLoading();
                 form.CompleteRefreshApps(null, new InvalidOperationException("Simulasi gagal scan"));
@@ -877,6 +1005,11 @@ namespace CleanerWindows.Tests
                 AssertEqual(true, form.ErrorBannerPanel.Visible, "MainForm CompleteRefreshApps(error) shows ErrorBannerPanel");
                 AssertEqual(false, form.UninstallButton.Enabled, "MainForm CompleteRefreshApps(error) disables UninstallButton");
                 AssertEqual("Belum ada aplikasi dipilih", form.DetailNameLabel.Text, "MainForm CompleteRefreshApps(error) resets DetailNameLabel");
+
+                form.BeginListLoading(true);
+                AssertEqual(true, form.ErrorBannerPanel.Visible, "MainForm BeginListLoading(true) preserves ErrorBannerPanel");
+                form.CompleteRefreshApps(sampleList, null);
+                AssertEqual(true, form.ErrorBannerPanel.Visible, "MainForm CompleteRefreshApps preserves ErrorBannerPanel when BeginListLoading(true)");
 
                 form.Close();
             }

@@ -61,7 +61,7 @@ Skrip [`build.bat`](build.bat) akan:
 1. Jalankan `dist\CleanerWindows.exe` (file portabel tunggal, dapat disalin ke mesin Windows lain).
 2. Setujui prompt UAC Administrator (diperlukan untuk memodifikasi `ProgramData`, `Program Files`, service, dan `HKLM`).
 3. Pilih aplikasi dari daftar atau gunakan kotak pencarian, lalu klik **Uninstall & Clean** (atau tekan `Enter` / klik ganda).
-4. Setelah uninstaller resmi selesai, tinjau item pada jendela **Pratinjau Item Sisa Aplikasi**, pilih item yang ingin dibersihkan, lalu klik **Bersihkan Item Terpilih**.
+4. Setelah uninstaller resmi selesai, tinjau item pada jendela **Pratinjau Sisa Aplikasi**, pilih item yang ingin dibersihkan, lalu klik **Bersihkan Item Terpilih**.
 5. Setelah selesai, jendela **Ringkasan Pembersihan** menampilkan status setiap item dan tombol **Buka Folder Backup** untuk melihat file `backup.reg`.
 
 ### Kontrol Keyboard (Desktop GUI)
@@ -72,7 +72,8 @@ Skrip [`build.bat`](build.bat) akan:
 | **Up / Down Arrow** | Navigasi daftar aplikasi |
 | **Enter** | Memulai **Uninstall & Clean** pada aplikasi terpilih |
 | **F5** | Memuat ulang daftar aplikasi terpasang |
-| **Mode Gelap / Mode Terang** | Mengganti tema tampilan melalui tombol di header |
+
+Untuk mengganti tema tampilan antara terang dan gelap, gunakan tombol **Mode Gelap** / **Mode Terang** di sudut kanan atas header.
 
 ---
 

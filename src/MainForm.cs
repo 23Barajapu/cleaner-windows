@@ -46,6 +46,7 @@ namespace CleanerWindows
                 ? "Pembersihan Selesai"
                 : "Pembersihan Selesai dengan Catatan";
             lblTitle.Margin = new Padding(0, 0, 0, 4);
+            Theme.SetRole(lblTitle, ThemeRole.HeadingText);
 
             string appName = app != null ? app.DisplayName : "Aplikasi";
             Label lblStats = new Label();
@@ -249,7 +250,9 @@ namespace CleanerWindows
                 psi.FileName = "explorer.exe";
                 psi.Arguments = "\"" + target + "\"";
                 psi.UseShellExecute = true;
-                Process.Start(psi);
+                using (Process proc = Process.Start(psi))
+                {
+                }
             }
             catch (Exception ex)
             {
@@ -488,6 +491,8 @@ namespace CleanerWindows
                         if (_listView.SelectedItems.Count == 0)
                         {
                             _listView.Items[0].Selected = true;
+                            _listView.Items[0].Focused = true;
+                            _listView.EnsureVisible(0);
                         }
                         return true;
                     }
@@ -589,6 +594,7 @@ namespace CleanerWindows
             _lblTitle.Font = Theme.UiHeadingFont;
             _lblTitle.Text = "Cleaner Windows";
             _lblTitle.Margin = new Padding(0, 0, 0, 2);
+            Theme.SetRole(_lblTitle, ThemeRole.HeadingText);
 
             _lblSubtitle = new Label();
             _lblSubtitle.AutoSize = true;
@@ -605,6 +611,12 @@ namespace CleanerWindows
             topActions.FlowDirection = FlowDirection.LeftToRight;
             topActions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             topActions.Margin = new Padding(12, 0, 0, 0);
+
+            header.SizeChanged += delegate
+            {
+                int avail = Math.Max(240, header.ClientSize.Width - topActions.Width - 24);
+                _lblSubtitle.MaximumSize = new Size(avail, 0);
+            };
 
             _btnRefresh = new Button();
             _btnRefresh.Text = "Muat Ulang (F5)";
@@ -667,6 +679,8 @@ namespace CleanerWindows
                     if (_listView.SelectedItems.Count == 0)
                     {
                         _listView.Items[0].Selected = true;
+                        _listView.Items[0].Focused = true;
+                        _listView.EnsureVisible(0);
                     }
                 }
             };
@@ -777,9 +791,10 @@ namespace CleanerWindows
             _listView.DrawSubItem += ListView_DrawSubItem;
             _listView.SelectedIndexChanged += delegate { UpdateSelectionDetails(); };
             _listView.ClientSizeChanged += delegate { ResizeListColumns(); };
-            _listView.DoubleClick += delegate
+            _listView.MouseDoubleClick += delegate(object sender, MouseEventArgs e)
             {
-                if (!_isBusy && _listView.SelectedItems.Count == 1)
+                ListViewHitTestInfo hit = _listView.HitTest(e.Location);
+                if (hit.Item != null && !_isBusy && _listView.SelectedItems.Count == 1)
                 {
                     StartSelectedUninstall();
                 }
@@ -931,15 +946,24 @@ namespace CleanerWindows
             Theme.SetRole(topMeta, ThemeRole.Surface);
 
             _lblDetailName = new Label();
-            _lblDetailName.AutoSize = true;
+            _lblDetailName.AutoSize = false;
+            _lblDetailName.Dock = DockStyle.Fill;
+            _lblDetailName.AutoEllipsis = true;
             _lblDetailName.UseMnemonic = false;
             _lblDetailName.Font = Theme.UiSubheadingFont;
+            _lblDetailName.TextAlign = ContentAlignment.MiddleLeft;
+            _lblDetailName.MinimumSize = new Size(0, Math.Max(20, _lblDetailName.PreferredHeight));
+            _lblDetailName.Height = _lblDetailName.MinimumSize.Height;
             _lblDetailName.Text = "Belum ada aplikasi dipilih";
 
             _lblDetailMeta = new Label();
-            _lblDetailMeta.AutoSize = true;
+            _lblDetailMeta.AutoSize = false;
+            _lblDetailMeta.Dock = DockStyle.Fill;
+            _lblDetailMeta.AutoEllipsis = true;
             _lblDetailMeta.UseMnemonic = false;
-            _lblDetailMeta.Anchor = AnchorStyles.Right;
+            _lblDetailMeta.TextAlign = ContentAlignment.MiddleRight;
+            _lblDetailMeta.MinimumSize = new Size(0, Math.Max(20, _lblDetailMeta.PreferredHeight));
+            _lblDetailMeta.Height = _lblDetailMeta.MinimumSize.Height;
             _lblDetailMeta.Text = string.Empty;
             Theme.SetRole(_lblDetailMeta, ThemeRole.MutedText);
 
@@ -1047,7 +1071,7 @@ namespace CleanerWindows
             _currentPalette = _currentPalette.IsDark ? Theme.Light : Theme.Dark;
             Theme.Apply(this, _currentPalette);
             UpdateThemeToggleText();
-            _listView.Invalidate();
+            Invalidate(true);
         }
 
         private void UpdateThemeToggleText()
@@ -1111,9 +1135,12 @@ namespace CleanerWindows
             _btnUninstall.Enabled = !_isBusy && _listView.Visible && _listView.SelectedItems.Count == 1;
         }
 
-        internal void BeginListLoading()
+        internal void BeginListLoading(bool preserveErrorBanner = false)
         {
-            HideErrorBanner();
+            if (!preserveErrorBanner)
+            {
+                HideErrorBanner();
+            }
             _isLoadingApps = true;
             SetBusyState(true, "Memindai aplikasi terpasang...", true);
         }
@@ -1135,14 +1162,14 @@ namespace CleanerWindows
             ApplyFilter();
         }
 
-        private void RefreshAppsAsync()
+        private void RefreshAppsAsync(bool preserveErrorBanner = false)
         {
             if (_isBusy)
             {
                 return;
             }
 
-            BeginListLoading();
+            BeginListLoading(preserveErrorBanner);
 
             Task.Run(delegate
             {
@@ -1240,6 +1267,7 @@ namespace CleanerWindows
                 if (_listView.SelectedItems.Count == 0 && _listView.Items.Count > 0)
                 {
                     _listView.Items[0].Selected = true;
+                    _listView.Items[0].Focused = true;
                 }
             }
 
@@ -1259,6 +1287,8 @@ namespace CleanerWindows
                 _txtDetailCommand.Text = "-";
                 if (_toolTip != null)
                 {
+                    _toolTip.SetToolTip(_lblDetailName, string.Empty);
+                    _toolTip.SetToolTip(_lblDetailMeta, string.Empty);
                     _toolTip.SetToolTip(_txtDetailLocation, string.Empty);
                     _toolTip.SetToolTip(_txtDetailCommand, string.Empty);
                 }
@@ -1293,6 +1323,8 @@ namespace CleanerWindows
 
             if (_toolTip != null)
             {
+                _toolTip.SetToolTip(_lblDetailName, _lblDetailName.Text);
+                _toolTip.SetToolTip(_lblDetailMeta, _lblDetailMeta.Text);
                 _toolTip.SetToolTip(_txtDetailLocation, _txtDetailLocation.Text);
                 _toolTip.SetToolTip(_txtDetailCommand, _txtDetailCommand.Text);
             }
@@ -1536,7 +1568,7 @@ namespace CleanerWindows
                         );
                         if (proceed != DialogResult.Yes)
                         {
-                            RefreshAppsAsync();
+                            RefreshAppsAsync(true);
                             return;
                         }
                     }
@@ -1569,7 +1601,7 @@ namespace CleanerWindows
                     {
                         SetBusyState(false, "Pemindaian sisa gagal.");
                         ShowErrorBanner("Gagal memindai sisa aplikasi: " + scanError.Message);
-                        RefreshAppsAsync();
+                        RefreshAppsAsync(true);
                         return;
                     }
 
@@ -1650,12 +1682,13 @@ namespace CleanerWindows
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error
                         );
-                        RefreshAppsAsync();
+                        RefreshAppsAsync(true);
                         return;
                     }
 
                     SetBusyState(false, "Pembersihan selesai.");
-                    if (cleanupResult != null && cleanupResult.Failures.Count > 0)
+                    bool hasFailures = cleanupResult != null && cleanupResult.Failures.Count > 0;
+                    if (hasFailures)
                     {
                         ShowErrorBanner("Pembersihan selesai dengan " + cleanupResult.Failures.Count + " item gagal dihapus. Periksa detail ringkasan.");
                     }
@@ -1665,7 +1698,7 @@ namespace CleanerWindows
                         summaryDlg.ShowDialog(this);
                     }
 
-                    RefreshAppsAsync();
+                    RefreshAppsAsync(hasFailures);
                 });
             });
         }
@@ -1683,6 +1716,9 @@ namespace CleanerWindows
                     Invoke(action);
                 }
                 catch (ObjectDisposedException)
+                {
+                }
+                catch (InvalidOperationException)
                 {
                 }
             }

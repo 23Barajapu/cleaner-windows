@@ -233,13 +233,30 @@ namespace CleanerWindows
             return StartAndWait("cmd.exe", "/s /c \"" + fullCmd + "\"");
         }
 
+        internal static bool IsCmdExecutable(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return false;
+            }
+            try
+            {
+                string baseName = Path.GetFileName(fileName.Trim());
+                return string.Equals(baseName, "cmd.exe", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private static int StartAndWait(string fileName, string arguments)
         {
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = fileName;
             psi.Arguments = arguments ?? string.Empty;
             psi.UseShellExecute = false;
-            psi.CreateNoWindow = string.Equals(fileName, "cmd.exe", StringComparison.OrdinalIgnoreCase);
+            psi.CreateNoWindow = IsCmdExecutable(fileName);
 
             using (Process proc = Process.Start(psi))
             {
