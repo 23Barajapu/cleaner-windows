@@ -46,16 +46,19 @@ Setiap proses pembersihan di `CleanerWindows.exe` dilindungi oleh lapisan pengam
 ### Unduh Rilis Siap Pakai (GitHub Releases)
 
 1. Buka halaman [GitHub Releases](https://github.com/23Barajapu/cleaner-windows/releases) dan unduh `CleanerWindows.exe` serta `CleanerWindows.exe.sha256`.
-2. Opsional, verifikasi integritas file di PowerShell sebelum dijalankan:
+2. Opsional, verifikasi integritas file di PowerShell sebelum dijalankan lalu cocokan dengan isi `CleanerWindows.exe.sha256`:
    ```powershell
    Get-FileHash .\CleanerWindows.exe -Algorithm SHA256
+   Get-Content .\CleanerWindows.exe.sha256
    ```
 
 ### Cara Build dari Source
 
-Pastikan menggunakan Windows dengan .NET Framework 4.x bawaan (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`). Jalankan dari root repository:
+Pastikan menggunakan Windows dengan .NET Framework 4.x bawaan (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`). Clone repository lalu jalankan `build.bat` dari root repository:
 
 ```bat
+git clone https://github.com/23Barajapu/cleaner-windows.git
+cd cleaner-windows
 .\build.bat
 ```
 
@@ -64,9 +67,11 @@ Skrip [`build.bat`](build.bat) akan:
 2. Mengompilasi `dist\CleanerGui.Tests.exe`.
 3. Menjalankan suite unit test GUI secara otomatis.
 
+Workflow GitHub Actions pada [`.github/workflows/release.yml`](.github/workflows/release.yml) juga membangun dan mengunggah `CleanerWindows.exe` beserta `CleanerWindows.exe.sha256` secara otomatis setiap kali tag versi `v*` (misalnya `v1.2.0`) di-push ke GitHub.
+
 ### Cara Menjalankan GUI
 
-1. Jalankan `dist\CleanerWindows.exe` (file portabel tunggal, dapat disalin ke mesin Windows lain).
+1. Jalankan `CleanerWindows.exe` hasil unduhan GitHub Releases (atau `dist\CleanerWindows.exe` jika build dari source; file portabel tunggal yang dapat disalin ke mesin Windows lain).
 2. Setujui prompt UAC Administrator (diperlukan untuk memodifikasi `ProgramData`, `Program Files`, service, dan `HKLM`).
 3. Pilih aplikasi dari daftar atau gunakan kotak pencarian, lalu klik **Uninstall & Clean** (atau tekan `Enter` / klik ganda).
 4. Setelah uninstaller resmi selesai, tinjau item pada jendela **Pratinjau Sisa Aplikasi**, pilih item yang ingin dibersihkan, lalu klik **Bersihkan Item Terpilih**.
