@@ -1,0 +1,38 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build GUI executable and run C# unit tests
+        shell: cmd
+        run: .\build.bat
+
+      - name: Run PowerShell TUI unit tests
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File .\tests\cleaner.tests.ps1
+
+      - name: Generate SHA-256 checksum
+        shell: powershell
+        run: |
+          $hash = (Get-FileHash -Path ".\dist\CleanerWindows.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash *CleanerWindows.exe" | Set-Content -Path ".\dist\CleanerWindows.exe.sha256" -Encoding ASCII
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/CleanerWindows.exe
+            dist/CleanerWindows.exe.sha256

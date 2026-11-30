@@ -43,6 +43,14 @@ Setiap proses pembersihan di `CleanerWindows.exe` dilindungi oleh lapisan pengam
 
 ## Portable Desktop GUI (`CleanerWindows.exe`)
 
+### Unduh Rilis Siap Pakai (GitHub Releases)
+
+1. Buka halaman [GitHub Releases](https://github.com/23Barajapu/cleaner-windows/releases) dan unduh `CleanerWindows.exe` serta `CleanerWindows.exe.sha256`.
+2. Opsional, verifikasi integritas file di PowerShell sebelum dijalankan:
+   ```powershell
+   Get-FileHash .\CleanerWindows.exe -Algorithm SHA256
+   ```
+
 ### Cara Build dari Source
 
 Pastikan menggunakan Windows dengan .NET Framework 4.x bawaan (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`). Jalankan dari root repository:
