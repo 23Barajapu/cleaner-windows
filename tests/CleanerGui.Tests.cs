@@ -44,6 +44,9 @@ namespace CleanerWindows.Tests
             Console.WriteLine("Running SafetyGuards tests...");
 
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\"), "IsSafeFolderPath blocks drive root C:\\");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:"), "IsSafeFolderPath blocks drive-relative C:");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:subdir"), "IsSafeFolderPath blocks drive-relative C:subdir");
+            AssertEqual(false, SafetyGuards.IsSafeFolderPath("\\relative"), "IsSafeFolderPath blocks root-relative \\relative");
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Windows"), "IsSafeFolderPath blocks C:\\Windows");
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Program Files"), "IsSafeFolderPath blocks C:\\Program Files");
             AssertEqual(false, SafetyGuards.IsSafeFolderPath("C:\\Windows\\System32\\drivers"), "IsSafeFolderPath blocks C:\\Windows\\System32\\drivers");

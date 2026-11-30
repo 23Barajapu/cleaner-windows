@@ -52,7 +52,7 @@ namespace CleanerWindows
             try
             {
                 string trimmed = path.Trim().Replace('/', '\\');
-                if (!Path.IsPathRooted(trimmed))
+                if (!IsFullyQualifiedPath(trimmed))
                 {
                     return false;
                 }
@@ -147,6 +147,29 @@ namespace CleanerWindows
             }
 
             return true;
+        }
+
+        private static bool IsFullyQualifiedPath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            if (path.StartsWith("\\\\", StringComparison.Ordinal))
+            {
+                return path.Length > 2;
+            }
+
+            if (path.Length >= 3 &&
+                ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
+                path[1] == ':' &&
+                path[2] == '\\')
+            {
+                return true;
+            }
+
+            return false;
         }
 
         private static bool IsSameOrSubPath(string candidate, string parent)
