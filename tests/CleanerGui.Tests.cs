@@ -132,16 +132,21 @@ namespace CleanerWindows.Tests
 
         private static void AssertResidualsSafe(ResidualReport report, string label)
         {
+            bool allKeysSafe = true;
             foreach (string regKey in report.RegistryKeys)
             {
                 if (!SafetyGuards.IsSafeRegistryKey(regKey))
                 {
+                    allKeysSafe = false;
                     AssertTrue(false, label + " unsafe registry key: " + regKey);
-                    return;
                 }
             }
-            AssertTrue(true, label + " all RegistryKeys pass IsSafeRegistryKey (" + report.RegistryKeys.Count + " keys)");
+            if (allKeysSafe)
+            {
+                AssertTrue(true, label + " all RegistryKeys pass IsSafeRegistryKey (" + report.RegistryKeys.Count + " keys)");
+            }
 
+            bool allFoldersSafe = true;
             foreach (string folder in report.Folders)
             {
                 string trimmed = folder.TrimEnd('\\');
@@ -149,11 +154,14 @@ namespace CleanerWindows.Tests
                     string.Equals(trimmed, "C:\\Program Files", StringComparison.OrdinalIgnoreCase) ||
                     !SafetyGuards.IsSafeFolderPath(folder))
                 {
+                    allFoldersSafe = false;
                     AssertTrue(false, label + " unsafe folder path: " + folder);
-                    return;
                 }
             }
-            AssertTrue(true, label + " Folders never contain C:\\Windows or C:\\Program Files (" + report.Folders.Count + " folders)");
+            if (allFoldersSafe)
+            {
+                AssertTrue(true, label + " Folders never contain C:\\Windows or C:\\Program Files (" + report.Folders.Count + " folders)");
+            }
         }
 
         private static void TestAppScanner()
@@ -242,6 +250,7 @@ namespace CleanerWindows.Tests
             };
             ResidualReport kesReport = ResidualScanner.FindResiduals(kesApp);
             AssertEqual(false, AnyContainsIgnoreCase(kesReport.RegistryKeys, "42FC4FCBBA881E546A6E048C72A8075C"), "Kaspersky registry excludes 42FC4FCBBA881E546A6E048C72A8075C");
+            AssertEqual(false, ContainsStringIgnoreCase(kesReport.Services, "klnagent"), "Kaspersky services exclude klnagent");
 
             HashSet<string> classFilters = SafetyGuards.GetClassFilterNames();
             bool anyClassFilterService = false;
@@ -276,6 +285,31 @@ namespace CleanerWindows.Tests
             AssertResidualsSafe(agentReport, "KasperskyAgent");
             AssertResidualsSafe(kesReport, "Kaspersky");
             AssertResidualsSafe(fakeWinReport, "Microsoft Windows System");
+
+            string relBase = Path.Combine(Path.GetTempPath(), "CleanerCanonicalTest");
+            string relSub = Path.Combine(relBase, "SubDir");
+            Directory.CreateDirectory(relSub);
+            try
+            {
+                AppEntry relApp = new AppEntry
+                {
+                    DisplayName = "CleanerCanonicalTest",
+                    Publisher = "CleanerTest",
+                    InstallLocation = Path.Combine(relSub, "..\\"),
+                    Vendor = VendorKind.None
+                };
+                ResidualReport relReport = ResidualScanner.FindResiduals(relApp);
+                string expectedCanonical = Path.GetFullPath(relBase).TrimEnd('\\');
+                AssertEqual(true, ContainsStringIgnoreCase(relReport.Folders, expectedCanonical), "AddUniqueFolder canonicalizes relative .. segments");
+                AssertEqual(false, AnyContainsIgnoreCase(relReport.Folders, ".."), "AddUniqueFolder stored folder has no .. segments");
+            }
+            finally
+            {
+                if (Directory.Exists(relBase))
+                {
+                    Directory.Delete(relBase, true);
+                }
+            }
         }
 
         public static int Main(string[] args)

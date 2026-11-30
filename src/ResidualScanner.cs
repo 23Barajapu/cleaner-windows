@@ -110,6 +110,13 @@ namespace CleanerWindows
                             continue;
                         }
 
+                        // Keep Network Agent service isolated from Kaspersky Endpoint Security cleanup.
+                        if (vendor == VendorKind.Kaspersky &&
+                            string.Equals(svcName, "klnagent", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
                         if (ShouldSkipKasperskyKernelDriver(svcRoot, vendor, svcName))
                         {
                             continue;
@@ -175,7 +182,7 @@ namespace CleanerWindows
                 case VendorKind.KasperskyAgent:
                     return @"^klnagent$";
                 case VendorKind.Kaspersky:
-                    return @"^(AVP|avpsus|ksnproxy|klnagent|kl)";
+                    return @"^(AVP|avpsus|ksnproxy|kl)";
                 default:
                     return null;
             }
@@ -184,8 +191,7 @@ namespace CleanerWindows
         private static bool ShouldSkipKasperskyKernelDriver(RegistryKey svcRoot, VendorKind vendor, string svcName)
         {
             if (vendor != VendorKind.Kaspersky ||
-                !Regex.IsMatch(svcName, @"^kl", RegexOptions.IgnoreCase) ||
-                string.Equals(svcName, "klnagent", StringComparison.OrdinalIgnoreCase))
+                !Regex.IsMatch(svcName, @"^kl", RegexOptions.IgnoreCase))
             {
                 return false;
             }
@@ -409,17 +415,17 @@ namespace CleanerWindows
                 return;
             }
 
-            string norm = path.TrimEnd('\\', '/');
-            if (!SafetyGuards.IsSafeFolderPath(norm))
+            if (!SafetyGuards.IsSafeFolderPath(path))
             {
                 return;
             }
 
             try
             {
-                if (Directory.Exists(norm) && seenFolders.Add(norm))
+                string canonical = Path.GetFullPath(path.Trim().Replace('/', '\\')).TrimEnd('\\');
+                if (Directory.Exists(canonical) && seenFolders.Add(canonical))
                 {
-                    foundFolders.Add(norm);
+                    foundFolders.Add(canonical);
                 }
             }
             catch
