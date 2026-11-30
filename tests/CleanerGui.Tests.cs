@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
+using System.Windows.Forms;
 using Microsoft.Win32;
 using CleanerWindows;
 
@@ -659,6 +661,189 @@ namespace CleanerWindows.Tests
             }
         }
 
+        private static int CountCheckedTreeNodes(TreeNodeCollection nodes)
+        {
+            int count = 0;
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Checked)
+                {
+                    count++;
+                }
+                count += CountCheckedTreeNodes(node.Nodes);
+            }
+            return count;
+        }
+
+        private static int CountCheckedLeafNodes(TreeNodeCollection nodes)
+        {
+            int count = 0;
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Nodes.Count == 0)
+                {
+                    if (node.Checked)
+                    {
+                        count++;
+                    }
+                }
+                else
+                {
+                    count += CountCheckedLeafNodes(node.Nodes);
+                }
+            }
+            return count;
+        }
+
+        private static int CountTotalLeafNodes(TreeNodeCollection nodes)
+        {
+            int count = 0;
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Nodes.Count == 0)
+                {
+                    count++;
+                }
+                else
+                {
+                    count += CountTotalLeafNodes(node.Nodes);
+                }
+            }
+            return count;
+        }
+
+        private static void TestThemeAndDialogs()
+        {
+            Console.WriteLine("Running Theme and UI Dialog tests...");
+
+            double bwRatio = Theme.ContrastRatio(Color.Black, Color.White);
+            AssertTrue(bwRatio >= 20.99 && bwRatio <= 21.01, "ContrastRatio(Black, White) is 21:1");
+
+            // Light theme WCAG AA checks
+            AssertTrue(Theme.ContrastRatio(Theme.Light.Text, Theme.Light.Background) >= 4.5, "Light Text vs Background >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.Text, Theme.Light.Surface) >= 4.5, "Light Text vs Surface >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.MutedText, Theme.Light.Surface) >= 4.5, "Light MutedText vs Surface >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.AccentText, Theme.Light.Accent) >= 4.5, "Light AccentText vs Accent >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.DangerText, Theme.Light.Danger) >= 4.5, "Light DangerText vs Danger >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.WarningText, Theme.Light.WarningBackground) >= 4.5, "Light WarningText vs WarningBackground >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.ErrorText, Theme.Light.ErrorBackground) >= 4.5, "Light ErrorText vs ErrorBackground >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.ControlBorder, Theme.Light.Surface) >= 3.0, "Light ControlBorder vs Surface >= 3.0");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.ControlBorder, Theme.Light.Background) >= 3.0, "Light ControlBorder vs Background >= 3.0");
+            AssertTrue(Theme.ContrastRatio(Theme.Light.FocusBorder, Theme.Light.Surface) >= 3.0, "Light FocusBorder vs Surface >= 3.0");
+
+            // Dark theme WCAG AA checks
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.Text, Theme.Dark.Background) >= 4.5, "Dark Text vs Background >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.Text, Theme.Dark.Surface) >= 4.5, "Dark Text vs Surface >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.MutedText, Theme.Dark.Surface) >= 4.5, "Dark MutedText vs Surface >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.AccentText, Theme.Dark.Accent) >= 4.5, "Dark AccentText vs Accent >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.DangerText, Theme.Dark.Danger) >= 4.5, "Dark DangerText vs Danger >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.WarningText, Theme.Dark.WarningBackground) >= 4.5, "Dark WarningText vs WarningBackground >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.ErrorText, Theme.Dark.ErrorBackground) >= 4.5, "Dark ErrorText vs ErrorBackground >= 4.5");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.ControlBorder, Theme.Dark.Surface) >= 3.0, "Dark ControlBorder vs Surface >= 3.0");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.ControlBorder, Theme.Dark.Background) >= 3.0, "Dark ControlBorder vs Background >= 3.0");
+            AssertTrue(Theme.ContrastRatio(Theme.Dark.FocusBorder, Theme.Dark.Surface) >= 3.0, "Dark FocusBorder vs Surface >= 3.0");
+
+            using (Panel sampleRoot = new Panel())
+            using (Button sampleBtn = new Button())
+            using (TextBox sampleInput = new TextBox())
+            {
+                sampleBtn.Text = "Aksi";
+                sampleRoot.Controls.Add(sampleBtn);
+                sampleRoot.Controls.Add(sampleInput);
+
+                Theme.Apply(sampleRoot, Theme.Light);
+                AssertEqual(Theme.Light.Background, sampleRoot.BackColor, "Theme.Apply sets Light Background on Panel");
+                AssertEqual(Theme.Light.Surface, sampleInput.BackColor, "Theme.Apply sets Light Surface on TextBox");
+
+                Theme.Apply(sampleRoot, Theme.Dark);
+                AssertEqual(Theme.Dark.Background, sampleRoot.BackColor, "Theme.Apply sets Dark Background on Panel");
+                AssertEqual(Theme.Dark.Surface, sampleInput.BackColor, "Theme.Apply sets Dark Surface on TextBox");
+                AssertEqual(Theme.Dark.Text, sampleInput.ForeColor, "Theme.Apply sets Dark Text on TextBox");
+            }
+
+            AppEntry sampleApp = new AppEntry
+            {
+                DisplayName = "Sample Cleaner Test",
+                Publisher = "Sample Vendor",
+                Vendor = VendorKind.None
+            };
+            ResidualReport sampleReport = new ResidualReport();
+            sampleReport.Services.Add("SampleSvc");
+            sampleReport.Folders.Add(@"C:\ProgramData\SampleApp");
+            sampleReport.Files.Add(@"C:\ProgramData\SampleApp\app.log");
+            sampleReport.RegistryKeys.Add(@"HKCU:\Software\SampleApp");
+            sampleReport.RegistryValues.Add(new RegistryValueItem(@"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run", "SampleApp"));
+            sampleReport.Shortcuts.Add(@"C:\Users\Public\Desktop\SampleApp.lnk");
+
+            using (ResidualDialog warnDlg = new ResidualDialog(sampleApp, sampleReport, ResidualPolicy.WarnAndUnchecked, 1603, Theme.Light))
+            {
+                AssertEqual(6, CountTotalLeafNodes(warnDlg.ResidualTree.Nodes), "ResidualDialog populates all 6 residual categories");
+                AssertEqual(0, CountCheckedTreeNodes(warnDlg.ResidualTree.Nodes), "ResidualDialog(WarnAndUnchecked) initializes zero checked nodes");
+                AssertEqual(0, CountCheckedLeafNodes(warnDlg.ResidualTree.Nodes), "ResidualDialog(WarnAndUnchecked) initializes zero checked leaves");
+                AssertEqual(0, warnDlg.SelectedReport.Services.Count, "ResidualDialog(WarnAndUnchecked) SelectedReport has 0 services");
+                AssertEqual(0, warnDlg.SelectedReport.Folders.Count, "ResidualDialog(WarnAndUnchecked) SelectedReport has 0 folders");
+                AssertEqual(0, warnDlg.SelectedReport.RegistryKeys.Count, "ResidualDialog(WarnAndUnchecked) SelectedReport has 0 registry keys");
+                AssertEqual(false, warnDlg.PermanentDelete, "ResidualDialog defaults PermanentDelete to false");
+            }
+
+            using (ResidualDialog preDlg = new ResidualDialog(sampleApp, sampleReport, ResidualPolicy.PreCheckAll, 0, Theme.Dark))
+            {
+                AssertEqual(6, CountTotalLeafNodes(preDlg.ResidualTree.Nodes), "ResidualDialog(PreCheckAll) populates all 6 residual items");
+                AssertEqual(6, CountCheckedLeafNodes(preDlg.ResidualTree.Nodes), "ResidualDialog(PreCheckAll) initializes all residual leaf nodes checked");
+                AssertEqual(12, CountCheckedTreeNodes(preDlg.ResidualTree.Nodes), "ResidualDialog(PreCheckAll) checks all 6 group and 6 leaf nodes");
+                AssertEqual(1, preDlg.SelectedReport.Services.Count, "ResidualDialog(PreCheckAll) SelectedReport includes Services");
+                AssertEqual(1, preDlg.SelectedReport.Folders.Count, "ResidualDialog(PreCheckAll) SelectedReport includes Folders");
+                AssertEqual(1, preDlg.SelectedReport.Files.Count, "ResidualDialog(PreCheckAll) SelectedReport includes Files");
+                AssertEqual(1, preDlg.SelectedReport.RegistryKeys.Count, "ResidualDialog(PreCheckAll) SelectedReport includes RegistryKeys");
+                AssertEqual(1, preDlg.SelectedReport.RegistryValues.Count, "ResidualDialog(PreCheckAll) SelectedReport includes RegistryValues");
+                AssertEqual(1, preDlg.SelectedReport.Shortcuts.Count, "ResidualDialog(PreCheckAll) SelectedReport includes Shortcuts");
+                AssertEqual(false, preDlg.PermanentDelete, "ResidualDialog(PreCheckAll) defaults PermanentDelete to false");
+
+                preDlg.SetAllChecked(false);
+                AssertEqual(0, CountCheckedTreeNodes(preDlg.ResidualTree.Nodes), "ResidualDialog.SetAllChecked(false) unchecks all nodes");
+                AssertEqual(0, preDlg.SelectedReport.RegistryKeys.Count, "ResidualDialog.SetAllChecked(false) clears SelectedReport");
+
+                preDlg.SetAllChecked(true);
+                AssertEqual(6, CountCheckedLeafNodes(preDlg.ResidualTree.Nodes), "ResidualDialog.SetAllChecked(true) re-checks all residual nodes");
+            }
+
+            using (KasperskyAuthDialog klDlg = new KasperskyAuthDialog("Kaspersky Endpoint Security", Theme.Light))
+            {
+                AssertEqual("", klDlg.KasperskyLogin, "KasperskyAuthDialog initializes empty login");
+                AssertEqual("", klDlg.KasperskyPassword, "KasperskyAuthDialog initializes empty password");
+                AssertTrue(klDlg.AcceptButton != null && klDlg.CancelButton != null, "KasperskyAuthDialog configures AcceptButton and CancelButton");
+            }
+
+            AppEntry klMsiApp = new AppEntry
+            {
+                DisplayName = "Kaspersky Endpoint Security for Windows",
+                Vendor = VendorKind.Kaspersky,
+                IsOrphan = false,
+                UninstallString = "MsiExec.exe /I{C3CCF7FB-0F9D-453C-B061-6A388FEAF6A5}"
+            };
+            AssertEqual(true, MainForm.ShouldPromptKasperskyAuth(klMsiApp), "ShouldPromptKasperskyAuth returns true for non-orphan Kaspersky msiexec");
+            klMsiApp.IsOrphan = true;
+            AssertEqual(false, MainForm.ShouldPromptKasperskyAuth(klMsiApp), "ShouldPromptKasperskyAuth returns false for orphan Kaspersky");
+
+            AssertEqual(true, MainForm.MatchesFilter(klMsiApp, "endpoint"), "MatchesFilter matches DisplayName case-insensitively");
+            AssertEqual(false, MainForm.MatchesFilter(klMsiApp, "forticlient"), "MatchesFilter returns false when query does not match");
+
+            using (TextBox wrappedInput = new TextBox())
+            using (Panel inputBox = Theme.WrapWithBorder(wrappedInput, true))
+            {
+                wrappedInput.BorderStyle = BorderStyle.None;
+                AssertTrue(inputBox.Height > 0 && inputBox.Height <= 44, "Theme.WrapWithBorder sizes single-line input panel compactly (" + inputBox.Height + "px)");
+            }
+
+            using (MainForm form = new MainForm(false))
+            {
+                AssertEqual(AutoScaleMode.Dpi, form.AutoScaleMode, "MainForm uses AutoScaleMode.Dpi");
+                AssertEqual(new Size(760, 520), form.MinimumSize, "MainForm sets MinimumSize 760x520");
+                AssertEqual(Theme.Light.Background, form.BackColor, "MainForm starts in Light theme");
+            }
+        }
+
+        [STAThread]
         public static int Main(string[] args)
         {
             TestSafetyGuards();
@@ -666,6 +851,7 @@ namespace CleanerWindows.Tests
             TestResidualScanner();
             TestUninstallRunner();
             TestCleanerExecutor();
+            TestThemeAndDialogs();
 
             Console.WriteLine();
             Console.WriteLine("Test Summary: " + _passed + " passed, " + _failed + " failed.");
