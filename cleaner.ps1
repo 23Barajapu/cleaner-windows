@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Windows Deep Uninstaller TUI - Copot Software Sampai ke Akarnya
 .DESCRIPTION
@@ -26,6 +26,132 @@ function Ensure-Admin {
     }
 }
 
+function Normalize-AppText {
+    param([string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return "" }
+    return ($Text -replace '[\u00A0\s]+', ' ').Trim()
+}
+
+function Get-AppVendorKind {
+    param([Parameter(Mandatory=$true)][PSObject]$App)
+    $haystack = "$($App.DisplayName) $($App.Publisher)"
+    if ($haystack -match 'FortiClient|Fortinet') { return 'Fortinet' }
+    if ($haystack -match 'Kaspersky') {
+        if ($haystack -match 'Network\s*Agent|klnagent') { return 'KasperskyAgent' }
+        return 'Kaspersky'
+    }
+    return $null
+}
+
+function Resolve-UninstallCommand {
+    param([string]$Command)
+    if ([string]::IsNullOrWhiteSpace($Command)) { return "" }
+    # Some MSI entries (e.g. Kaspersky Network Agent) register /I instead of /X, which launches Repair instead of Uninstall.
+    if ($Command -match '(?i)^(.*?\bmsiexec(?:\.exe)?\b[^\r\n]*?)\s+/I\s*(\{[0-9A-Fa-f-]+\})(.*)$') {
+        return "$($matches[1]) /X$($matches[2])$($matches[3])"
+    }
+    return $Command
+}
+
+function Get-ClassFilterNames {
+    $filters = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $classKeys = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Class\*" -ErrorAction SilentlyContinue
+    foreach ($ck in $classKeys) {
+        foreach ($prop in @($ck.UpperFilters, $ck.LowerFilters)) {
+            foreach ($item in @($prop)) {
+                if (-not [string]::IsNullOrWhiteSpace($item)) {
+                    $filters.Add($item.Trim()) | Out-Null
+                }
+            }
+        }
+    }
+    return $filters
+}
+
+function Get-VendorServices {
+    param([Parameter(Mandatory=$true)][string]$VendorKind)
+
+    $svcRoot = "HKLM:\SYSTEM\CurrentControlSet\Services"
+    if (-not (Test-Path $svcRoot)) { return @() }
+
+    $pattern = switch ($VendorKind) {
+        'Fortinet'       { '^(FA_Scheduler|FCT_SecSvr|Forti|ftvnic|fortisniff)' }
+        'KasperskyAgent' { '^klnagent$' }
+        'Kaspersky'      { '^(AVP|avpsus|ksnproxy|klnagent|kl)' }
+        default          { return @() }
+    }
+
+    $classFilters = Get-ClassFilterNames
+    $results = [System.Collections.Generic.List[string]]::new()
+    $entries = Get-ChildItem -Path $svcRoot -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match $pattern }
+    foreach ($entry in $entries) {
+        $svcName = $entry.PSChildName
+        # Never remove a driver still referenced by device class UpperFilters/LowerFilters (prevents input/boot loss).
+        if ($classFilters.Contains($svcName)) { continue }
+
+        $props = Get-ItemProperty -Path $entry.PSPath -ErrorAction SilentlyContinue
+        if ($VendorKind -eq 'Kaspersky' -and $svcName -match '^kl' -and $svcName -ne 'klnagent') {
+            $img = [string]$props.ImagePath
+            if ($img -notmatch 'Kaspersky|KES|KLIF|klbackup|klflt|klhk|klim6|klpd|klpnp|klupd|kltap|klkbd|klmou|kldisk') { continue }
+            if ($props.Type -in @(1, 2)) {
+                $resolved = ($img -replace '^"([^"]+)".*$', '$1' -replace '^\\SystemRoot\\', "$env:SystemRoot\" -replace '^system32\\', "$env:SystemRoot\System32\").Trim()
+                if ($resolved -and (Test-Path $resolved)) { continue }
+            }
+        }
+        if (-not $results.Contains($svcName)) {
+            $results.Add($svcName)
+        }
+    }
+    return $results
+}
+
+function Get-OrphanVendorApps {
+    param([Parameter(Mandatory=$true)]$ExistingApps)
+
+    $orphans = [System.Collections.Generic.List[PSObject]]::new()
+    $specs = @(
+        @{
+            Vendor      = 'Fortinet'
+            DisplayName = 'Fortinet / FortiClient [Sisa Terdeteksi]'
+            Publisher   = 'Fortinet Inc.'
+            Paths       = @("$env:ProgramFiles\Fortinet", "${env:ProgramFiles(x86)}\Fortinet", "$env:ProgramData\Fortinet")
+            RegKeys     = @("HKLM:\SOFTWARE\Fortinet", "HKLM:\SOFTWARE\WOW6432Node\Fortinet", "HKCU:\SOFTWARE\Fortinet")
+        },
+        @{
+            Vendor      = 'Kaspersky'
+            DisplayName = 'Kaspersky [Sisa Terdeteksi]'
+            Publisher   = 'AO Kaspersky Lab'
+            Paths       = @("$env:ProgramFiles\Kaspersky Lab", "${env:ProgramFiles(x86)}\Kaspersky Lab", "$env:ProgramData\Kaspersky Lab")
+            RegKeys     = @("HKLM:\SOFTWARE\KasperskyLab", "HKLM:\SOFTWARE\WOW6432Node\KasperskyLab", "HKCU:\SOFTWARE\KasperskyLab")
+        }
+    )
+
+    foreach ($spec in $specs) {
+        $hasInstalled = $ExistingApps | Where-Object { (Get-AppVendorKind $_) -match "^$($spec.Vendor)" } | Select-Object -First 1
+        if ($hasInstalled) { continue }
+
+        $foundPath = $spec.Paths | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        $foundReg  = $spec.RegKeys | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+        $foundSvc  = Get-VendorServices -VendorKind $spec.Vendor | Select-Object -First 1
+
+        if ($foundPath -or $foundReg -or $foundSvc) {
+            $orphans.Add([PSCustomObject]@{
+                DisplayName          = $spec.DisplayName
+                DisplayVersion       = "-"
+                Publisher            = $spec.Publisher
+                InstallLocation      = if ($foundPath) { $foundPath } else { "" }
+                UninstallString      = ""
+                QuietUninstallString = ""
+                EstimatedSizeKB      = [int64]0
+                RegistryPath         = ""
+                Selected             = $false
+                IsOrphan             = $true
+            })
+        }
+    }
+    return $orphans
+}
+
 # 2. Scanner Software Terinstall
 function Get-InstalledApps {
     $regPaths = @(
@@ -41,7 +167,7 @@ function Get-InstalledApps {
         if (-not (Test-Path (Split-Path $path))) { continue }
         $keys = Get-ItemProperty $path -ErrorAction SilentlyContinue
         foreach ($k in $keys) {
-            $name = $k.DisplayName
+            $name = Normalize-AppText $k.DisplayName
             if ([string]::IsNullOrWhiteSpace($name)) { continue }
             if ($k.SystemComponent -eq 1 -or $k.ParentKeyName) { continue }
             
@@ -56,21 +182,217 @@ function Get-InstalledApps {
             $seen.Add($dedupKey) | Out-Null
 
             $appObj = [PSCustomObject]@{
-                DisplayName         = $name.Trim()
+                DisplayName         = $name
                 DisplayVersion      = $ver
-                Publisher           = if ($k.Publisher) { $k.Publisher.Trim() } else { "" }
+                Publisher           = Normalize-AppText $k.Publisher
                 InstallLocation     = if ($k.InstallLocation) { $k.InstallLocation.Trim() } else { "" }
                 UninstallString     = $uninst
                 QuietUninstallString= $quiet
                 EstimatedSizeKB     = if ($k.EstimatedSize) { [int64]$k.EstimatedSize } else { 0 }
                 RegistryPath        = $k.PSPath
                 Selected            = $false
+                IsOrphan            = $false
             }
             $apps.Add($appObj)
         }
     }
 
+    foreach ($orphan in (Get-OrphanVendorApps -ExistingApps $apps)) {
+        $apps.Add($orphan)
+    }
+
     return ($apps | Sort-Object DisplayName)
+}
+
+function Test-SafeRegistryKey {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+    $norm = $Path -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_LOCAL_MACHINE\\', 'HKLM:\' `
+                  -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_CURRENT_USER\\', 'HKCU:\'
+    $norm = $norm.TrimEnd('\')
+    if ($norm -notmatch '^HK(LM|CU):\\[^\\]+\\[^\\]+') { return $false }
+
+    $protectedLeaf = '(?i)\\(Microsoft|Windows|CurrentVersion|Classes|Services|Uninstall|Products|Features|Run|RunOnce|App Paths|Applications|EventLog|Application|System|Explorer|StartupApproved|SharedDLLs|FirewallRules|MuiCache|Policies|WOW6432Node|Software)$'
+    if ($norm -match $protectedLeaf) { return $false }
+    return $true
+}
+
+function Convert-GuidToPacked {
+    param([string]$Guid)
+    if ($Guid -notmatch '\{([0-9A-Fa-f]{8})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{4})-([0-9A-Fa-f]{12})\}') {
+        return $null
+    }
+    $rev = {
+        param([string]$s)
+        $chars = $s.ToCharArray()
+        [Array]::Reverse($chars)
+        return (-join $chars)
+    }
+    $swapPairs = {
+        param([string]$s)
+        $out = ""
+        for ($i = 0; $i -lt $s.Length; $i += 2) {
+            $out += $s[$i + 1] + $s[$i]
+        }
+        return $out
+    }
+    return ((& $rev $matches[1]) + (& $rev $matches[2]) + (& $rev $matches[3]) + (& $swapPairs $matches[4]) + (& $swapPairs $matches[5])).ToUpperInvariant()
+}
+
+function Find-DeepRegistryResiduals {
+    param(
+        [Parameter(Mandatory=$true)][PSObject]$App,
+        [string]$VendorKind,
+        [string[]]$Keywords,
+        [System.Collections.Generic.List[string]]$FoundKeys,
+        [System.Collections.Generic.List[PSObject]]$FoundValues
+    )
+
+    function Add-SafeRegKey($keyPath) {
+        if (-not (Test-SafeRegistryKey $keyPath)) { return }
+        if (-not (Test-Path -LiteralPath $keyPath)) { return }
+        $cleanPath = $keyPath -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_LOCAL_MACHINE\\', 'HKLM:\' `
+                              -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_CURRENT_USER\\', 'HKCU:\'
+        if (-not $FoundKeys.Contains($cleanPath)) {
+            $FoundKeys.Add($cleanPath)
+        }
+    }
+
+    $longKeywords = @($Keywords | Where-Object { $_.Length -ge 5 })
+    $escapedKws = @($longKeywords | ForEach-Object { [regex]::Escape($_) })
+    $matchRegex = switch ($VendorKind) {
+        'Fortinet'       { 'FortiClient|Fortinet|FA_Scheduler|FCT_SecSvr' }
+        'KasperskyAgent' { 'Network\s*Agent|klnagent' }
+        'Kaspersky'      { 'Kaspersky\s*Endpoint|KasperskyLab|avp\.exe|avpsus|ksnproxy|\bKES\b' }
+        default {
+            if ($escapedKws.Count -gt 0) { ($escapedKws -join '|') } else { $null }
+        }
+    }
+
+    # Collect MSI ProductCodes so Installer\Products, Features, and UserData keys are matched precisely.
+    $packedGuids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($src in @($App.UninstallString, $App.QuietUninstallString, $App.RegistryPath)) {
+        if ($src -match '(\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})') {
+            $pk = Convert-GuidToPacked $matches[1]
+            if ($pk) { $packedGuids.Add($pk) | Out-Null }
+        }
+    }
+
+    $uninstallRoots = @(
+        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    )
+    foreach ($uRoot in $uninstallRoots) {
+        if (-not (Test-Path $uRoot)) { continue }
+        foreach ($sub in (Get-ChildItem -Path $uRoot -ErrorAction SilentlyContinue)) {
+            $props = Get-ItemProperty -LiteralPath $sub.PSPath -ErrorAction SilentlyContinue
+            $dName = Normalize-AppText $props.DisplayName
+            $isMatch = $false
+
+            if ($App.DisplayName -and -not $App.IsOrphan -and $dName -eq $App.DisplayName) {
+                $isMatch = $true
+            } elseif ($VendorKind -eq 'Fortinet' -and ($dName -match 'FortiClient|Fortinet' -or $sub.PSChildName -match 'Forti')) {
+                $isMatch = $true
+            } elseif ($VendorKind -eq 'KasperskyAgent' -and ($dName -match 'Network\s*Agent' -or $sub.PSChildName -match 'BCF4CF24-88AB-45E1-A6E6-40C8278A70C5')) {
+                $isMatch = $true
+            } elseif ($VendorKind -eq 'Kaspersky' -and ($dName -match 'Kaspersky.*Endpoint' -or $sub.PSChildName -match 'C3CCF7FB-0F9D-453C-B061-6A388FEAF6A|00000001-0F9D-453C-B061-6A388FEAF6A5')) {
+                $isMatch = $true
+            }
+
+            if ($isMatch) {
+                Add-SafeRegKey $sub.PSPath
+                if ($sub.PSChildName -match '(\{[0-9A-Fa-f-]{36}\})') {
+                    $pk = Convert-GuidToPacked $matches[1]
+                    if ($pk) { $packedGuids.Add($pk) | Out-Null }
+                }
+            }
+        }
+    }
+
+    $msiRoots = @(
+        "HKLM:\Software\Classes\Installer\Products",
+        "HKLM:\Software\Classes\Installer\Features",
+        "HKLM:\Software\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products"
+    )
+    foreach ($mRoot in $msiRoots) {
+        if (-not (Test-Path $mRoot)) { continue }
+        foreach ($sub in (Get-ChildItem -Path $mRoot -ErrorAction SilentlyContinue)) {
+            $isMsiMatch = $packedGuids.Contains($sub.PSChildName)
+            if (-not $isMsiMatch -and $matchRegex) {
+                $pProps = Get-ItemProperty -LiteralPath $sub.PSPath -ErrorAction SilentlyContinue
+                $iProps = Get-ItemProperty -LiteralPath (Join-Path $sub.PSPath "InstallProperties") -ErrorAction SilentlyContinue
+                $mText = "$($pProps.ProductName) $($iProps.DisplayName)"
+                if ($mText -match $matchRegex) { $isMsiMatch = $true }
+            }
+            if ($isMsiMatch) {
+                Add-SafeRegKey $sub.PSPath
+            }
+        }
+    }
+
+    if ($matchRegex) {
+        $subkeyRoots = @(
+            "HKCU:\Software",
+            "HKLM:\Software",
+            "HKLM:\Software\WOW6432Node",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths",
+            "HKLM:\Software\Classes\Applications",
+            "HKCU:\Software\Classes\Applications",
+            "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application",
+            "HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\System"
+        )
+        foreach ($sRoot in $subkeyRoots) {
+            if (-not (Test-Path $sRoot)) { continue }
+            foreach ($sub in (Get-ChildItem -Path $sRoot -ErrorAction SilentlyContinue)) {
+                if ($VendorKind -eq 'Kaspersky' -and $sub.PSChildName -eq 'KasperskyLab') { continue }
+                if ($sub.PSChildName -match $matchRegex) {
+                    Add-SafeRegKey $sub.PSPath
+                }
+            }
+        }
+    }
+
+    $installLoc = $App.InstallLocation
+    $locRegex = if ($installLoc -and $installLoc.Length -ge 6) { [regex]::Escape($installLoc.TrimEnd('\', '/')) } else { $null }
+    $valueMatchRegex = if ($matchRegex -and $locRegex) { "$matchRegex|$locRegex" } elseif ($matchRegex) { $matchRegex } else { $locRegex }
+
+    if ($valueMatchRegex) {
+        $valueRoots = @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\SharedDLLs",
+            "HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store",
+            "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache",
+            "HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
+        )
+        $seenValues = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($vRoot in $valueRoots) {
+            if (-not (Test-Path $vRoot)) { continue }
+            $item = Get-Item -LiteralPath $vRoot -ErrorAction SilentlyContinue
+            if (-not $item) { continue }
+            foreach ($valName in $item.GetValueNames()) {
+                if ([string]::IsNullOrEmpty($valName)) { continue }
+                $rawVal = $item.GetValue($valName, "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $valStr = if ($rawVal -is [byte[]]) { "" } else { [string]$rawVal }
+                if ($valName -match $valueMatchRegex -or $valStr -match $valueMatchRegex) {
+                    $sig = "$vRoot|$valName"
+                    if ($seenValues.Add($sig)) {
+                        $FoundValues.Add([PSCustomObject]@{
+                            Path = $vRoot
+                            Name = $valName
+                        })
+                    }
+                }
+            }
+        }
+    }
 }
 
 # 3. Deep Scanner Sisa File & Registry
@@ -96,6 +418,7 @@ function Find-Residuals {
     $foundFolders = [System.Collections.Generic.List[string]]::new()
     $foundFiles = [System.Collections.Generic.List[string]]::new()
     $foundRegKeys = [System.Collections.Generic.List[string]]::new()
+    $foundRegValues = [System.Collections.Generic.List[PSObject]]::new()
     $foundShortcuts = [System.Collections.Generic.List[string]]::new()
 
     # Target folder sistem
@@ -130,6 +453,46 @@ function Find-Residuals {
             Add-UniquePath $foundFolders (Join-Path $base $kw)
             if ($publisher -and $publisher.Length -ge 3) {
                 Add-UniquePath $foundFolders (Join-Path $base "$publisher\$kw")
+            }
+        }
+    }
+
+    $vendorKind = Get-AppVendorKind -App $App
+    $foundServices = [System.Collections.Generic.List[string]]::new()
+
+    if ($vendorKind -eq 'Fortinet') {
+        foreach ($base in $targetDirs) {
+            Add-UniquePath $foundFolders (Join-Path $base "Fortinet")
+            Add-UniquePath $foundFolders (Join-Path $base "FortiClient")
+        }
+    } elseif ($vendorKind -eq 'KasperskyAgent') {
+        foreach ($base in $targetDirs) {
+            Add-UniquePath $foundFolders (Join-Path $base "Kaspersky Lab\NetworkAgent")
+        }
+    } elseif ($vendorKind -eq 'Kaspersky') {
+        foreach ($base in $targetDirs) {
+            $klRoot = Join-Path $base "Kaspersky Lab"
+            if (Test-Path $klRoot) {
+                $subDirs = Get-ChildItem -Path $klRoot -Directory -ErrorAction SilentlyContinue
+                $hasAgent = $subDirs | Where-Object { $_.Name -eq 'NetworkAgent' }
+                if (-not $hasAgent) {
+                    Add-UniquePath $foundFolders $klRoot
+                } else {
+                    foreach ($sd in $subDirs) {
+                        if ($sd.Name -ne 'NetworkAgent') {
+                            Add-UniquePath $foundFolders $sd.FullName
+                        }
+                    }
+                }
+            }
+            Add-UniquePath $foundFolders (Join-Path $base "Kaspersky Lab Setup Files")
+        }
+    }
+
+    if ($vendorKind) {
+        foreach ($svc in (Get-VendorServices -VendorKind $vendorKind)) {
+            if (-not $foundServices.Contains($svc)) {
+                $foundServices.Add($svc)
             }
         }
     }
@@ -178,13 +541,59 @@ function Find-Residuals {
                 }
             }
         }
+
+        if ($vendorKind -eq 'Fortinet') {
+            foreach ($vk in @("Fortinet", "FortiClient")) {
+                $vp = Join-Path $rRoot $vk
+                if ((Test-Path $vp) -and (-not $foundRegKeys.Contains($vp))) {
+                    $foundRegKeys.Add($vp)
+                }
+            }
+        } elseif ($vendorKind -eq 'KasperskyAgent') {
+            $agentKey = Join-Path $rRoot "KasperskyLab\Components\34\1103"
+            if ((Test-Path $agentKey) -and (-not $foundRegKeys.Contains($agentKey))) {
+                $foundRegKeys.Add($agentKey)
+            }
+        } elseif ($vendorKind -eq 'Kaspersky') {
+            $klReg = Join-Path $rRoot "KasperskyLab"
+            if (Test-Path $klReg) {
+                $agentStillExists = Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\klnagent"
+                if (-not $agentStillExists) {
+                    if (-not $foundRegKeys.Contains($klReg)) {
+                        $foundRegKeys.Add($klReg)
+                    }
+                } else {
+                    foreach ($sub in (Get-ChildItem -Path $klReg -ErrorAction SilentlyContinue)) {
+                        $subNorm = $sub.PSPath -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_LOCAL_MACHINE\\', 'HKLM:\' `
+                                               -replace '^Microsoft\.PowerShell\.Core\\Registry::HKEY_CURRENT_USER\\', 'HKCU:\'
+                        if ($sub.PSChildName -ne 'Components' -and (Test-SafeRegistryKey $subNorm) -and (-not $foundRegKeys.Contains($subNorm))) {
+                            $foundRegKeys.Add($subNorm)
+                        }
+                    }
+                }
+            }
+        }
     }
 
+    Find-DeepRegistryResiduals -App $App -VendorKind $vendorKind -Keywords $nameKeywords -FoundKeys $foundRegKeys -FoundValues $foundRegValues
+
     return [PSCustomObject]@{
-        Folders   = $foundFolders
-        Files     = $foundFiles
-        Registry  = $foundRegKeys
-        Shortcuts = $foundShortcuts
+        Folders        = $foundFolders
+        Files          = $foundFiles
+        Registry       = $foundRegKeys
+        RegistryValues = $foundRegValues
+        Shortcuts      = $foundShortcuts
+        Services       = $foundServices
+    }
+}
+
+function Stop-VendorProcesses {
+    param([string]$VendorKind)
+    if ($VendorKind -ne 'Fortinet') { return }
+    # Stop user-mode FortiClient processes that commonly trigger MSI 1603 file-in-use locks.
+    $names = @('FortiTray', 'FortiClient', 'FortiSSLVPNdaemon', 'FortiESNAC', 'FCAuth', 'scheduler', 'Fct_SecSvr')
+    foreach ($n in $names) {
+        Get-Process -Name $n -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -201,29 +610,80 @@ function Invoke-AppUninstall {
     Write-Host "============================================================" -ForegroundColor Cyan
     Write-Host ""
 
-    $uninstCmd = if ($App.QuietUninstallString) { $App.QuietUninstallString } else { $App.UninstallString }
-    Write-Host "Perintah: $uninstCmd" -ForegroundColor Gray
+    $rawCmd = if ($App.QuietUninstallString) { $App.QuietUninstallString } else { $App.UninstallString }
+    if ($App.IsOrphan -or [string]::IsNullOrWhiteSpace($rawCmd)) {
+        Write-Host "Tidak ada uninstaller resmi (entri sisa). Lanjut ke pembersihan residual..." -ForegroundColor Yellow
+        Start-Sleep -Seconds 1
+        return 0
+    }
+
+    $vendorKind = Get-AppVendorKind -App $App
+    $uninstCmd = Resolve-UninstallCommand -Command $rawCmd
+
+    if ($vendorKind -eq 'Fortinet') {
+        Write-Host "Menghentikan proses aktif FortiClient sebelum uninstall..." -ForegroundColor Yellow
+        Stop-VendorProcesses -VendorKind $vendorKind
+    }
+
+    $extraMsiArgs = ""
+    if ($vendorKind -in @('Kaspersky', 'KasperskyAgent') -and $uninstCmd -match '(?i)\bmsiexec') {
+        Write-Host "Kaspersky mungkin dilindungi password uninstall dari administrator." -ForegroundColor Yellow
+        $klLogin = Read-Host "Masukkan KLLOGIN (kosongkan jika tidak ada)"
+        $klPassSec = Read-Host "Masukkan KLPASSWD (kosongkan jika tidak ada)" -AsSecureString
+        if ($klPassSec -and $klPassSec.Length -gt 0) {
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($klPassSec)
+            try {
+                $klPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+                $safePass = $klPass.Replace('"', '""')
+                if (-not [string]::IsNullOrWhiteSpace($klLogin)) {
+                    $safeLogin = $klLogin.Trim().Replace('"', '""')
+                    $extraMsiArgs = " KLLOGIN=`"$safeLogin`" KLPASSWD=`"$safePass`" /qn /norestart"
+                } else {
+                    $extraMsiArgs = " KLPASSWD=`"$safePass`" /qn /norestart"
+                }
+            } finally {
+                [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            }
+        }
+    }
+
+    $fullCmd = "$uninstCmd$extraMsiArgs".Trim()
+    $displayCmd = if ($extraMsiArgs) { "$uninstCmd [dengan kredensial Kaspersky]" } else { $fullCmd }
+    Write-Host "Perintah: $displayCmd" -ForegroundColor Gray
     Write-Host "Menunggu proses uninstaller selesai..." -ForegroundColor White
 
+    $exitCode = 0
     try {
-        if ($uninstCmd -match '^"([^"]+)"\s*(.*)$') {
+        if ($fullCmd -match '^"([^"]+)"\s*(.*)$') {
             $exe = $matches[1]
             $argsStr = $matches[2]
             $proc = Start-Process -FilePath $exe -ArgumentList $argsStr -PassThru -Wait -ErrorAction Stop
-        } elseif ($uninstCmd -match '^([^\s]+)\s*(.*)$') {
+        } elseif ($fullCmd -match '^([^\s]+)\s*(.*)$') {
             $exe = $matches[1]
             $argsStr = $matches[2]
             $proc = Start-Process -FilePath $exe -ArgumentList $argsStr -PassThru -Wait -ErrorAction Stop
         } else {
-            $proc = Start-Process -FilePath $uninstCmd -PassThru -Wait -ErrorAction Stop
+            $proc = Start-Process -FilePath $fullCmd -PassThru -Wait -ErrorAction Stop
         }
-        Write-Host "Uninstaller standar selesai (Exit code: $($proc.ExitCode))." -ForegroundColor Green
+        $exitCode = $proc.ExitCode
+        if ($exitCode -in @(0, 3010, 1641)) {
+            Write-Host "Uninstaller selesai (Exit code: $exitCode)." -ForegroundColor Green
+        } else {
+            Write-Host "Uninstaller berhenti dengan Exit code: $exitCode." -ForegroundColor Red
+            if ($vendorKind -in @('Kaspersky', 'KasperskyAgent') -and $exitCode -eq 1603) {
+                Write-Host "Catatan: Error 1603 pada Kaspersky umumnya karena Self-Defense atau password uninstall salah/tidak diisi. Jika password tidak diketahui, gunakan kavremover/cleaner.exe resmi di Safe Mode." -ForegroundColor Yellow
+            } elseif ($vendorKind -eq 'Fortinet' -and $exitCode -eq 1603) {
+                Write-Host "Catatan: Error 1603 pada FortiClient umumnya karena driver/service masih terkunci. Gunakan FCRemove.exe resmi di Safe Mode jika gagal total." -ForegroundColor Yellow
+            }
+        }
     } catch {
         Write-Host "Gagal mengeksekusi langsung via Start-Process. Mencoba via cmd..." -ForegroundColor Yellow
-        cmd.exe /c "$uninstCmd"
+        cmd.exe /c "$fullCmd"
+        $exitCode = $LASTEXITCODE
     }
 
     Start-Sleep -Seconds 2
+    return $exitCode
 }
 
 # 5. Deep Cleaner Execution
@@ -241,10 +701,10 @@ function Clean-Residuals {
 
     $residuals = Find-Residuals -App $App
 
-    $hasResiduals = ($residuals.Folders.Count + $residuals.Files.Count + $residuals.Registry.Count + $residuals.Shortcuts.Count) -gt 0
+    $hasResiduals = ($residuals.Folders.Count + $residuals.Files.Count + $residuals.Registry.Count + $residuals.RegistryValues.Count + $residuals.Shortcuts.Count + $residuals.Services.Count) -gt 0
 
     if (-not $hasResiduals) {
-        Write-Host "[OK] Tidak ditemukan sisa folder, registry, atau shortcut!" -ForegroundColor Green
+        Write-Host "[OK] Tidak ditemukan sisa folder, registry, service, atau shortcut!" -ForegroundColor Green
         Write-Host ""
         Write-Host "Tekan sembarang tombol untuk kembali..." -ForegroundColor Gray
         [Console]::ReadKey($true) | Out-Null
@@ -254,6 +714,13 @@ function Clean-Residuals {
     Write-Host "Ditemukan sisa komponen berikut:" -ForegroundColor White
     Write-Host ""
 
+    if ($residuals.Services.Count -gt 0) {
+        Write-Host "[Service / Driver Sisa]:" -ForegroundColor Cyan
+        foreach ($svc in $residuals.Services) {
+            Write-Host "  [-] $svc" -ForegroundColor DarkCyan
+        }
+    }
+
     if ($residuals.Folders.Count -gt 0) {
         Write-Host "[Direktori Sisa]:" -ForegroundColor Red
         foreach ($f in $residuals.Folders) {
@@ -261,10 +728,24 @@ function Clean-Residuals {
         }
     }
 
+    if ($residuals.Files.Count -gt 0) {
+        Write-Host "[File Sisa]:" -ForegroundColor Red
+        foreach ($fl in $residuals.Files) {
+            Write-Host "  [-] $fl" -ForegroundColor DarkRed
+        }
+    }
+
     if ($residuals.Registry.Count -gt 0) {
         Write-Host "[Registry Key Sisa]:" -ForegroundColor Magenta
         foreach ($r in $residuals.Registry) {
             Write-Host "  [-] $r" -ForegroundColor DarkMagenta
+        }
+    }
+
+    if ($residuals.RegistryValues.Count -gt 0) {
+        Write-Host "[Registry Value Sisa]:" -ForegroundColor Magenta
+        foreach ($rv in $residuals.RegistryValues) {
+            Write-Host "  [-] $($rv.Path) -> $($rv.Name)" -ForegroundColor DarkMagenta
         }
     }
 
@@ -283,6 +764,35 @@ function Clean-Residuals {
         Write-Host ""
         Write-Host "Membersihkan sisa..." -ForegroundColor Yellow
 
+        # Hapus Services sebelum folder/file agar lock proses dilepas
+        foreach ($svc in $residuals.Services) {
+            try {
+                Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue
+                $null = sc.exe stop $svc 2>$null
+                Start-Sleep -Milliseconds 300
+                $delOut = sc.exe delete $svc 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "  [TERHAPUS] Service: $svc" -ForegroundColor Green
+                } else {
+                    Write-Host "  [GAGAL] Service: $svc ($delOut)" -ForegroundColor Red
+                }
+            } catch {
+                Write-Host "  [GAGAL] Service: $svc ($($_.Exception.Message))" -ForegroundColor Red
+            }
+        }
+
+        # Hapus File
+        foreach ($fl in $residuals.Files) {
+            try {
+                if (Test-Path $fl) {
+                    Remove-Item -Path $fl -Force -ErrorAction Stop
+                    Write-Host "  [TERHAPUS] File: $fl" -ForegroundColor Green
+                }
+            } catch {
+                Write-Host "  [GAGAL] File: $fl ($($_.Exception.Message))" -ForegroundColor Red
+            }
+        }
+
         # Hapus Direktori
         foreach ($f in $residuals.Folders) {
             try {
@@ -298,12 +808,24 @@ function Clean-Residuals {
         # Hapus Registry
         foreach ($r in $residuals.Registry) {
             try {
-                if (Test-Path $r) {
-                    Remove-Item -Path $r -Recurse -Force -ErrorAction Stop
+                if (Test-Path -LiteralPath $r) {
+                    Remove-Item -LiteralPath $r -Recurse -Force -ErrorAction Stop
                     Write-Host "  [TERHAPUS] Registry: $r" -ForegroundColor Green
                 }
             } catch {
                 Write-Host "  [GAGAL] Registry: $r ($($_.Exception.Message))" -ForegroundColor Red
+            }
+        }
+
+        # Hapus Registry Values
+        foreach ($rv in $residuals.RegistryValues) {
+            try {
+                if (Test-Path -LiteralPath $rv.Path) {
+                    Remove-ItemProperty -LiteralPath $rv.Path -Name $rv.Name -Force -ErrorAction Stop
+                    Write-Host "  [TERHAPUS] Registry Value: $($rv.Path) -> $($rv.Name)" -ForegroundColor Green
+                }
+            } catch {
+                Write-Host "  [GAGAL] Registry Value: $($rv.Path) -> $($rv.Name) ($($_.Exception.Message))" -ForegroundColor Red
             }
         }
 
@@ -586,12 +1108,21 @@ function Show-TUI {
                     Write-Host "  1. Menjalankan uninstaller resmi software." -ForegroundColor White
                     Write-Host "  2. Memindai & menghapus sisa file di AppData, ProgramData, dll." -ForegroundColor White
                     Write-Host "  3. Memindai & menghapus sisa registry key HKCU/HKLM." -ForegroundColor White
+                    Write-Host "  4. Memindai & menghapus sisa service/driver vendor terkait." -ForegroundColor White
                     Write-Host "------------------------------------------------------------" -ForegroundColor Gray
                     $ans = Read-Host "Lanjutkan proses uninstall? (Y/N)"
                     
                     if ($ans -match '^[Yy]') {
-                        Invoke-AppUninstall -App $targetApp
-                        Clean-Residuals -App $targetApp
+                        $exitCode = Invoke-AppUninstall -App $targetApp
+                        $proceedClean = $true
+                        if ($exitCode -notin @(0, 3010, 1641)) {
+                            Write-Host ""
+                            $forceRes = Read-Host "Uninstaller gagal (kode $exitCode). Tetap pindai sisa residual? (Y/N)"
+                            $proceedClean = ($forceRes -match '^[Yy]')
+                        }
+                        if ($proceedClean) {
+                            Clean-Residuals -App $targetApp
+                        }
                         # Refresh list setelah uninstall
                         $apps = Get-InstalledApps
                         $selectedIndex = 0
