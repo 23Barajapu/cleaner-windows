@@ -1,11 +1,84 @@
-# Windows Deep Uninstaller & Root Cleaner (TUI)
+# Windows Deep Uninstaller & Root Cleaner
 
+[![.NET Framework](https://img.shields.io/badge/.NET%20Framework-4.x%20(Built--in)-512BD4.svg?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
 [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207%2B-blue.svg?logo=powershell&logoColor=white)](https://microsoft.com/powershell)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20%7C%20Server-0078D6.svg?logo=windows&logoColor=white)](https://www.microsoft.com/windows)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0%20(Pure%20Native)-success.svg)](#)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Aplikasi Terminal User Interface (TUI) native Windows berbasis PowerShell untuk mencopot software dan membersihkan seluruh file residu, cache, shortcut, dan registry leftovers secara menyeluruh.
+Aplikasi pencopot software dan pembersih sisa instalasi native Windows tanpa dependensi pihak ketiga. Repository ini menyediakan dua antarmuka: **Portable Desktop GUI** (`CleanerWindows.exe` berbasis .NET Framework 4.x Windows Forms) dan **PowerShell TUI** (`cleaner.ps1`).
+
+---
+
+## Fitur Utama
+
+- **Zero External Dependencies**:
+  - **Desktop GUI (`CleanerWindows.exe`)**: Dikompilasi langsung menggunakan compiler C# bawaan Windows (`csc.exe` dari .NET Framework 4.x) menjadi executable portabel tunggal tanpa memerlukan instalasi Visual Studio, SDK, atau runtime tambahan.
+  - **PowerShell TUI (`cleaner.ps1`)**: Menggunakan modul native PowerShell (.NET / Win32 API) dengan rendering ANSI buffer tunggal tanpa kedip.
+- **Registry & Orphan Scanner**: Memindai entri Uninstall 64-bit, 32-bit (`WOW6432Node`), serta level pengguna (`HKCU` & `HKLM`), termasuk mendeteksi sisa instalasi tanpa uninstaller resmi (`Sisa Terdeteksi`) untuk Fortinet/FortiClient dan Kaspersky.
+- **Deep Root Cleaner & Pratinjau Interaktif**:
+  - Memindai sisa pada kategori **Services**, **Folders** (`AppData\Local`, `AppData\Roaming`, `ProgramData`, `Program Files`, dan direktori terkait), **Files**, **Registry Keys**, **Registry Values**, dan **Shortcuts** (`.lnk` di Desktop dan Start Menu).
+  - Pada mode GUI, seluruh item sisa ditampilkan dalam dialog pratinjau berbasis checkbox sebelum penghapusan dijalankan.
+- **Dukungan Khusus FortiClient & Kaspersky**:
+  - **FortiClient**: Menghentikan proses user-mode (`FortiTray`, `FortiClient`, `FortiSSLVPNdaemon`, `FortiESNAC`) sebelum menjalankan uninstaller untuk mencegah error file terkunci (MSI 1603).
+  - **Kaspersky**: Menyediakan dialog kredensial administrator opsional (`KLLOGIN` / `KLPASSWD`), mendukung konversi perintah MSI `/I` ke `/X`, serta memisahkan pemindaian Kaspersky Network Agent dari produk endpoint.
+
+---
+
+## Mekanisme Keamanan (Safety Guards)
+
+Setiap proses pembersihan di `CleanerWindows.exe` dilindungi oleh lapisan pengaman berikut:
+
+1. **Backup Registry Otomatis (`.reg`)**: Sebelum menghapus registry key atau value yang dipilih, salinan cadangan diekspor dalam format `Windows Registry Editor Version 5.00` ke:
+   ```text
+   %LOCALAPPDATA%\CleanerWindows\Backups\<timestamp>_<NamaAplikasi>\backup.reg
+   ```
+2. **Recycle Bin sebagai Default**: Direktori, file, dan shortcut yang dihapus dikirim ke Recycle Bin secara default agar dapat dipulihkan. Penghapusan permanen hanya berjalan jika opsi **Hapus permanen tanpa Recycle Bin** dicentang secara eksplisit pada dialog pratinjau.
+3. **Proteksi Path Sistem Windows**: Menolak penghapusan root drive, UNC root, direktori utama (`Windows`, `Program Files`, `Program Files (x86)`, `ProgramData`, `Users`), pohon sistem (`System32`, `SysWOW64`, `drivers`, `WinSxS`), special folder (`UserProfile`, `AppData`, `LocalAppData`, `Desktop`, `StartMenu`), serta folder temp root.
+4. **Proteksi Registry Key**: Membatasi penghapusan hanya pada `HKLM` dan `HKCU` dengan kedalaman minimal 2 subkey, serta memblokir leaf key inti seperti `Microsoft`, `Windows`, `CurrentVersion`, `Classes`, `Services`, `Uninstall`, `Run`, `RunOnce`, `Policies`, `WOW6432Node`, dan `Software`.
+5. **Class-Filter Driver Guard**: Membaca nilai `UpperFilters` dan `LowerFilters` di `HKLM\SYSTEM\CurrentControlSet\Control\Class` dan memblokir penghentian atau penghapusan service yang terdaftar sebagai class filter perangkat.
+6. **Active Kernel Driver Guard**: Memblokir penghentian atau penghapusan service driver kernel/file-system Kaspersky (`kl*` dengan `Type` 1 atau 2) selama file binary driver masih ada di disk atau key service dilindungi oleh Self-Defense.
+
+---
+
+## Portable Desktop GUI (`CleanerWindows.exe`)
+
+### Cara Build dari Source
+
+Pastikan menggunakan Windows dengan .NET Framework 4.x bawaan (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`). Jalankan dari root repository:
+
+```bat
+.\build.bat
+```
+
+Skrip [`build.bat`](build.bat) akan:
+1. Mengompilasi `dist\CleanerWindows.exe` beserta manifest UAC (`src\app.manifest`).
+2. Mengompilasi `dist\CleanerGui.Tests.exe`.
+3. Menjalankan suite unit test GUI secara otomatis.
+
+### Cara Menjalankan GUI
+
+1. Jalankan `dist\CleanerWindows.exe` (file portabel tunggal, dapat disalin ke mesin Windows lain).
+2. Setujui prompt UAC Administrator (diperlukan untuk memodifikasi `ProgramData`, `Program Files`, service, dan `HKLM`).
+3. Pilih aplikasi dari daftar atau gunakan kotak pencarian, lalu klik **Uninstall & Clean** (atau tekan `Enter` / klik ganda).
+4. Setelah uninstaller resmi selesai, tinjau item pada jendela **Pratinjau Item Sisa Aplikasi**, pilih item yang ingin dibersihkan, lalu klik **Bersihkan Item Terpilih**.
+5. Setelah selesai, jendela **Ringkasan Pembersihan** menampilkan status setiap item dan tombol **Buka Folder Backup** untuk melihat file `backup.reg`.
+
+### Kontrol Keyboard (Desktop GUI)
+
+| Pintasan | Fungsi |
+| --- | --- |
+| **Ctrl+F** | Fokus ke kotak pencarian aplikasi / publisher |
+| **Up / Down Arrow** | Navigasi daftar aplikasi |
+| **Enter** | Memulai **Uninstall & Clean** pada aplikasi terpilih |
+| **F5** | Memuat ulang daftar aplikasi terpasang |
+| **Mode Gelap / Mode Terang** | Mengganti tema tampilan melalui tombol di header |
+
+---
+
+## PowerShell TUI (`cleaner.ps1`)
+
+Repository ini juga tetap menyediakan mode Terminal User Interface (TUI) berbasis PowerShell:
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -23,23 +96,6 @@ Aplikasi Terminal User Interface (TUI) native Windows berbasis PowerShell untuk 
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
----
-
-## Fitur Utama
-
-- **Zero Dependencies**: 100% menggunakan modul native PowerShell (.NET / Win32 API). Tidak membutuhkan runtime tambahan seperti Node.js atau Python.
-- **Zero-Glitch TUI**: Rendering berbasis Virtual Terminal Sequences (ANSI) atomik dalam satu buffer string — transisi instan tanpa kedip.
-- **Registry Scanner**: Memindai Registry 64-bit, 32-bit (WOW6432Node), dan user-level (HKCU & HKLM).
-- **Deep Root Cleaner**:
-  - **Direktori**: `AppData\Local`, `AppData\Roaming`, `ProgramData`, `Program Files`, dan `~/.config`.
-  - **Registry**: Menghapus kunci sisa pada `HKCU:\Software` dan `HKLM:\Software`.
-  - **Shortcuts**: Menghapus file `.lnk` sisa di Desktop dan Start Menu.
-- **Safety Guard**: Proteksi bawaan terhadap direktori inti sistem Windows (`C:\Windows`, `C:\Program Files`, root disk) untuk mencegah penghapusan yang salah.
-
----
-
-## Cara Menjalankan
-
 ### Opsi 1: One-Liner (PowerShell)
 
 Buka PowerShell sebagai Administrator dan jalankan:
@@ -51,7 +107,7 @@ irm https://raw.githubusercontent.com/23Barajapu/cleaner-windows/main/cleaner.ps
 ### Opsi 2: Batch Launcher
 
 1. Clone atau unduh repository ini.
-2. Jalankan file [`start.bat`](file:///c:/laragon/www/cleaner/start.bat).
+2. Jalankan file [`start.bat`](start.bat).
 
 ### Opsi 3: PowerShell Manual
 
@@ -60,9 +116,7 @@ cd cleaner-windows
 powershell -ExecutionPolicy Bypass -File .\cleaner.ps1
 ```
 
----
-
-## Navigasi dan Kontrol (Keybinds)
+### Navigasi dan Kontrol (PowerShell TUI)
 
 | Tombol | Fungsi |
 | --- | --- |
@@ -79,17 +133,24 @@ powershell -ExecutionPolicy Bypass -File .\cleaner.ps1
 
 ## Pengujian (Unit Tests)
 
-Repository ini memiliki test suite otomatis untuk memverifikasi registry scanner, normalisasi path, dan proteksi safety guard:
+Repository ini menyediakan dua suite pengujian otomatis:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\tests\cleaner.tests.ps1
-```
+1. **Suite GUI & Safety Guards (C#)**:
+   ```bat
+   .\build.bat
+   ```
+   (Mengompilasi dan menjalankan `dist\CleanerGui.Tests.exe`).
+
+2. **Suite PowerShell TUI (`cleaner.ps1`)**:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\tests\cleaner.tests.ps1
+   ```
 
 ---
 
 ## Izin Akses Sistem
 
-Pembersihan residu pada direktori sistem (`ProgramData`, `Program Files`) dan registry level mesin (`HKLM`) memerlukan hak akses Administrator. Skrip akan secara otomatis meminta elevasi UAC jika dijalankan dari sesi non-elevated.
+Pembersihan residu pada direktori sistem (`ProgramData`, `Program Files`), service Windows, dan registry level mesin (`HKLM`) memerlukan hak akses Administrator. Baik `CleanerWindows.exe` (melalui `src\app.manifest`) maupun `cleaner.ps1` akan meminta elevasi UAC secara otomatis jika dijalankan dari sesi non-elevated.
 
 ---
 
